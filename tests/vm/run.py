@@ -377,9 +377,17 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('work', type=pathlib.Path)
     parser.add_argument('--cut')
+    parser.add_argument('--only-download', action='store_true', help='unpack root.img into WORK_DIR and stop')
     options = parser.parse_args()
     options.work = options.work.resolve()
     options.work.mkdir(parents=True, exist_ok=True)
+    if options.only_download:
+        archive = download(options.work)
+        with zipfile.ZipFile(archive).open('root.img') as source, open(options.work / 'root.img', 'wb') as target:
+            copy_sparse(source, target, 0)
+            target.truncate(zipfile.ZipFile(archive).getinfo('root.img').file_size)
+        archive.unlink()
+        return 0
     info = build_disk(options.work, download(options.work))
     good = first_start(options.work, info, options.cut) + second_start(options.work, info)
     say('PASSED' if all(good) else 'FAILED')

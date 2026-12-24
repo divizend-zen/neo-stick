@@ -70,3 +70,16 @@ linux:
   extends: .linux
   script:
     - python3 -u tests/vm/run.py vm
+
+# NURA instead of Fedora: build its root file system from its own packages.
+nura:
+  extends: .linux
+  before_script:
+    - dnf -q -y install btrfs-progs proot qemu-user-static-aarch64 util-linux curl tar gzip python3 kmod make > /dev/null
+    - df -h . ; nproc
+  script:
+    - python3 -u tests/vm/run.py vm --only-download
+    - bash nura/build-root.sh vm/root.img vm/nura.img vm/work 2>&1 | tee vm/nura.log
+  rules:
+    - if: $NURA
+    - when: never
