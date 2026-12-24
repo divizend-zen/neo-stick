@@ -21,7 +21,7 @@ $Zones = @{
 $Languages = @('de_DE', 'de_AT', 'de_CH', 'fr_FR', 'fr_LU', 'fr_CH', 'en_GB', 'en_US', 'en_SG')
 
 function Get-AccountName([string]$FullName) {
-    # "Jürgen Groß" -> "juergen": both systems accept only a-z and 0-9 here.
+    # Umlauts are written out ("Juergen" -> "juergen"): both systems accept only a-z and 0-9 here.
     $first = ($FullName.Trim() -split '\s+')[0].ToLowerInvariant()
     foreach ($pair in @(@([char]0xE4, 'ae'), @([char]0xF6, 'oe'), @([char]0xFC, 'ue'), @([char]0xDF, 'ss'))) {
         $first = $first.Replace([string]$pair[0], $pair[1])

@@ -229,6 +229,8 @@ class Machine:
         if time.monotonic() > self.next_shot:
             self.next_shot = time.monotonic() + 60
             self.screenshot()
+            last = next((line for line in reversed(self.lines) if line), 'nothing yet')
+            say(f'  ... {len(self.lines)} serial lines, last: {last[:160]}')
 
     def wait(self, pattern, minutes, what):
         """Wait for a line. Lines that came earlier count too."""
@@ -287,6 +289,7 @@ def first_start(work, info, cut):
         machine.stop()
         say('power cut')
     machine = Machine(work, info, 'first')
+    machine.wait('systemd|Linux version', 6, 'the start partition starts Linux')
     machine.wait('NEO-REPORT facts done', 120, 'the sign-in screen came without a question')
     facts = dict(re.findall(r'^NEO-REPORT (\S+) ?(.*)$', '\n'.join(machine.lines), re.M))
     good = [
