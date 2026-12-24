@@ -62,7 +62,7 @@ def copy_sparse(source, target, offset):
         position += len(block)
 
 
-def build_disk(work, archive):
+def build_disk(work, archive, root=None):
     package = zipfile.ZipFile(archive)
     sizes = {i.filename: i.file_size for i in package.infolist()}
     esp = work / 'esp'
@@ -95,7 +95,7 @@ def build_disk(work, archive):
     add_reporter(work, esp / 'neo-stick/owner.img')
 
     esp_bytes, boot_bytes = 524288000, sizes['boot.img']
-    root_bytes = sizes['root.img'] + (1 << 30)
+    root_bytes = (root.stat().st_size if root else sizes['root.img']) + (1 << 30)
     starts = [256, 256 + esp_bytes // SECTOR, 256 + (esp_bytes + boot_bytes) // SECTOR]
     lengths = [n // SECTOR for n in (esp_bytes, boot_bytes, root_bytes)]
     disk = work / 'disk.raw'
@@ -113,7 +113,7 @@ def build_disk(work, archive):
         with open(fat, 'rb') as source:
             copy_sparse(source, target, starts[0] * SECTOR)
         for name, start in (('boot.img', starts[1]), ('root.img', starts[2])):
-            with package.open(name) as source:
+            with open(root, 'rb') if root and name == 'root.img' else package.open(name) as source:
                 copy_sparse(source, target, start * SECTOR)
     archive.unlink()
     say('disk ready')
@@ -159,6 +159,12 @@ def esp_file(info, name):
 
 # --- the emulated Mac -----------------------------------------------------------
 
+# Where Fedora and Debian keep the firmware of the emulated machine.
+FIRMWARE = (('/usr/share/edk2/aarch64/QEMU_EFI-pflash.raw', '/usr/share/edk2/aarch64/vars-template-pflash.raw'),
+            ('/usr/share/AAVMF/AAVMF_CODE.no-secboot.fd', '/usr/share/AAVMF/AAVMF_VARS.fd'),
+            ('/usr/share/AAVMF/AAVMF_CODE.fd', '/usr/share/AAVMF/AAVMF_VARS.fd'))
+
+
 class Machine:
     def __init__(self, work, info, name):
         self.work, self.name, self.lines, self.partial = work, name, [], b''
@@ -170,10 +176,11 @@ class Machine:
                    '-device', 'nvme,serial=neo,drive=os,logical_block_size=4096,physical_block_size=4096',
                    '-device', 'virtio-gpu-pci,xres=1280,yres=800', '-device', 'virtio-keyboard-pci',
                    '-device', 'virtio-rng-pci', '-nic', 'none', '-display', 'none', '-monitor', 'none']
-        firmware = ['-drive', 'if=pflash,format=raw,readonly=on,file=/usr/share/edk2/aarch64/QEMU_EFI-pflash.raw',
+        code, variables = next(pair for pair in FIRMWARE if pathlib.Path(pair[0]).exists())
+        firmware = ['-drive', f'if=pflash,format=raw,readonly=on,file={code}',
                     '-drive', f"if=pflash,format=raw,file={work / 'vars.raw'}"]
         if not dtb.exists():
-            shutil.copy('/usr/share/edk2/aarch64/vars-template-pflash.raw', work / 'vars.raw')
+            shutil.copy(variables, work / 'vars.raw')
             run('qemu-system-aarch64', '-machine', f'virt,gic-version=3,acpi=off,dumpdtb={dtb}', *devices, *firmware,
                 stderr=subprocess.DEVNULL)
             # On a Mac, Aurora's Stage 2 tells Linux which partition it was started from.
@@ -377,6 +384,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('work', type=pathlib.Path)
     parser.add_argument('--cut')
+    parser.add_argument('--root', type=pathlib.Path, help='a root file system to use instead of the one in the image')
     parser.add_argument('--only-download', action='store_true', help='unpack root.img into WORK_DIR and stop')
     options = parser.parse_args()
     options.work = options.work.resolve()
@@ -388,7 +396,7 @@ def main():
             target.truncate(zipfile.ZipFile(archive).getinfo('root.img').file_size)
         archive.unlink()
         return 0
-    info = build_disk(options.work, download(options.work))
+    info = build_disk(options.work, download(options.work), options.root)
     good = first_start(options.work, info, options.cut) + second_start(options.work, info)
     say('PASSED' if all(good) else 'FAILED')
     return 0 if all(good) else 1

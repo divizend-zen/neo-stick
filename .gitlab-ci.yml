@@ -71,18 +71,20 @@ linux:
   script:
     - python3 -u tests/vm/run.py vm
 
-# NURA instead of Fedora: build its root file system from its own packages.
+# NURA instead of Fedora: build its root file system from its own packages, then start it.
 nura:
   extends: .linux
   image: debian:testing
   before_script:
     - apt-get -qq update && apt-get -qq -y install --no-install-recommends btrfs-progs proot qemu-user-static util-linux
-      curl ca-certificates tar gzip python3 kmod make git > /dev/null
-    - ls /usr/bin/qemu-aarch64*
-    - df -h . ; nproc
+      curl ca-certificates tar gzip python3 kmod make git mtools dosfstools fdisk cpio openssl device-tree-compiler
+      cryptsetup-bin qemu-system-arm qemu-system-gui qemu-efi-aarch64 ipxe-qemu > /dev/null 2>&1
+    - df -h . ; nproc; qemu-system-aarch64 --version; ls /usr/share/AAVMF /usr/share/qemu-efi-aarch64
   script:
     - python3 -u tests/vm/run.py vm --only-download
     - bash nura/build-root.sh vm/root.img vm/nura.img vm/work 2>&1 | tee vm/nura.log
+    - rm -rf vm/root.img vm/work
+    - python3 -u tests/vm/run.py vm --root vm/nura.img
   rules:
     - if: $NURA
     - when: never
