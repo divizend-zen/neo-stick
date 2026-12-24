@@ -16,16 +16,18 @@ workflow:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
     - if: $CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api"
 
-# macOS still has bash 3.2, so the tests run with exactly that.
+# macOS still has bash 3.2, so the tests run the scripts with exactly that.
 scripts:
   stage: test
   tags: ["${RUNNER_TAG}"]
-  image: bash:3.2
+  image: fedora:45
   interruptible: true
   before_script:
-    - apk add --no-cache -q python3 coreutils sed gawk tar grep openssl cpio shellcheck
-    - bash --version | head -1
+    - dnf -q -y install python3 ShellCheck gcc make bison diffutils findutils tar gzip procps-ng openssl cpio > /dev/null
+    - sh tests/scripts/old-bash.sh /opt/bash32
+    - export PATH=/opt/bash32:$PATH
   script:
+    - bash --version | grep -q 'version 3.2.57'
     - find stick aurora tests -name '*.sh' -print0 | xargs -0 shellcheck -S warning
     - python3 tests/scripts/test_recovery.py
     - python3 tests/scripts/test_first_boot.py

@@ -26,7 +26,7 @@ while sleep 5; do
     say "failed $(systemctl --failed --no-legend --plain | awk '{ print $1 }' | tr '\n' ' ')"
     say "home $(stat -c '%U %a' "$(getent passwd "$user" | cut -d: -f6)") $(ls -dZ "$(getent passwd "$user" | cut -d: -f6)" | cut -d' ' -f1)"
     journalctl -b -u neo-owner.service -o cat --no-pager | sed 's/^/NEO-OWNER /' > /dev/ttyAMA0
-    say facts done
+    say 'facts done'
   fi
   if [[ -e /run/neo-test/off ]]; then exit 0; fi
   if [[ -e /run/neo-test/said-rekeyed && -e /run/neo-test/said-desktop ]] ||

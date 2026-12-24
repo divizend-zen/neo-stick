@@ -8,7 +8,6 @@
 # at its first start. The password travels only as a SHA-512 crypt hash.
 set -eu
 here=$1
-root=${NEO_ROOT:-}
 setting() { sed -n "s/^$1=//p" "$here/settings.txt" | tr -d '\r' | head -1; }
 
 # glibc's SHA-512 crypt ($6$) with nothing but openssl, which macOS has. Bytes
