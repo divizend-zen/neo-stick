@@ -139,7 +139,7 @@ def add_reporter(work, image, second=False):
     shutil.copy(HERE / 'guest/neo-test.service', wants.parent)
     (wants / 'neo-test.service').symlink_to('../neo-test.service')
     (tree / 'neo-test').mkdir()
-    for name in ('journal.conf', 'neo-report.service', 'report.sh'):
+    for name in ('journal.conf', 'slow.conf', 'neo-report.service', 'report.sh'):
         shutil.copy(HERE / 'guest' / name, tree / 'neo-test')
     (tree / 'neo-test/user').write_text(SETTINGS['USER_NAME'])
     if second:
@@ -240,15 +240,25 @@ class Machine:
                 if expression.search(line):
                     say(f'{what}: yes')
                     return line
+            if any('You are in emergency mode' in line for line in self.lines[seen:]):
+                self.give_up(f'Linux stopped in emergency mode while waiting for: {what}')
             seen = len(self.lines)
             if self.process.poll() is not None:
-                self.stop()
-                sys.exit(f'FAILED: the machine switched off while waiting for: {what}')
+                self.give_up(f'the machine switched off while waiting for: {what}')
             if time.monotonic() > deadline:
-                self.screenshot('timeout')
-                self.stop()
-                sys.exit(f'FAILED: {what} did not happen within {minutes} minutes')
+                self.give_up(f'{what} did not happen within {minutes} minutes')
             self.poll()
+
+    def give_up(self, reason):
+        for line in self.lines:
+            if re.search(r'Failed|FAILED|Timed out|TIME|Dependency|denied|error', line):
+                say(f'  | {line[:220]}')
+        for line in self.lines[-60:]:
+            say(f'  > {line[:220]}')
+        if self.process.poll() is None:
+            self.screenshot('failed')
+        self.stop()
+        sys.exit(f'FAILED: {reason}')
 
     def wait_off(self, minutes):
         deadline = time.monotonic() + minutes * 60
