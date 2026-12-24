@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# build-root.sh AURORA_ROOT_IMG OUTPUT_IMG WORK_DIR (as root, Fedora container, no privileges needed)
+# build-root.sh AURORA_ROOT_IMG OUTPUT_IMG WORK_DIR (as root in a Debian container, without privileges)
 #
 # NURA (nura.eco, until September 2026 postmarketOS) has no image for the
 # MacBook Neo: its Mac package covers the M-series with the Asahi kernel. So

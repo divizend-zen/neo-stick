@@ -74,8 +74,11 @@ linux:
 # NURA instead of Fedora: build its root file system from its own packages.
 nura:
   extends: .linux
+  image: debian:testing
   before_script:
-    - dnf -q -y install btrfs-progs proot qemu-user-static-aarch64 util-linux curl tar gzip python3 kmod make > /dev/null
+    - apt-get -qq update && apt-get -qq -y install --no-install-recommends btrfs-progs proot qemu-user-static util-linux
+      curl ca-certificates tar gzip python3 kmod make git > /dev/null
+    - ls /usr/bin/qemu-aarch64*
     - df -h . ; nproc
   script:
     - python3 -u tests/vm/run.py vm --only-download
