@@ -1,0 +1,50 @@
+#!/bin/bash
+# Stands in for macOS's commands. $MAC is a folder with the simulated Mac's
+# state. Every call is a point where the power can go off (CUT_AT=n).
+name=${0##*/}
+n=$(($(cat "$MAC/calls" 2>/dev/null || echo 0) + 1)); echo "$n" > "$MAC/calls"
+printf '%s %s\n' "$name" "$*" >> "$MAC/history"
+die() { echo "$1" > "$MAC/event"; kill -9 0; }
+[ "$n" != "${CUT_AT:-0}" ] || die cut
+have() { [ -e "$MAC/$1" ]; }
+case $name in
+  id) if [ "$1" = -u ]; then echo 0; else have "user-$1"; fi ;;
+  sysadminctl) if have no-token; then echo "Secure token is DISABLED"; else echo "Secure token is ENABLED"; fi ;;
+  sw_vers) cat "$MAC/macos" ;;
+  curl) have online ;;
+  networksetup)
+    case $1 in
+      -listallhardwareports) printf 'Hardware Port: Wi-Fi\nDevice: en0\nEthernet Address: x\n' ;;
+      -setairportnetwork) [ "$3/$4" != 'Test WLAN/geheim' ] || : > "$MAC/online" ;;
+    esac ;;
+  softwareupdate)
+    case $1 in
+      -l) cat "$MAC/offers" ;;
+      -i) read -r password; [ "$password" = "$(cat "$MAC/password")" ] || exit 1
+        if have update-broken; then exit 1; fi
+        echo "${2##*-}" > "$MAC/macos"; die reboot ;;
+      --fetch-full-installer) if have full-installer; then
+          mkdir -p "$NEO_ROOT/Applications/Install macOS.app/Contents/Resources"
+          ln -sf "$(cd "$(dirname "$0")" && pwd)/startosinstall" "$NEO_ROOT/Applications/Install macOS.app/Contents/Resources/"
+        fi ;;
+    esac ;;
+  startosinstall) cat "$MAC/full-installer" > "$MAC/macos"; die reboot ;;
+  pmset) [ "$1" != -g ] || if have no-charger; then rm "$MAC/no-charger"; echo "Battery Power"; else echo "AC Power"; fi ;;
+  stat) echo root ;;
+  defaults)
+    case $1 in
+      read) echo Fake ;;
+      write) printf '%s\n' "$4" > "$MAC/banner" ;;
+      delete) rm -f "$MAC/banner" ;;
+    esac ;;
+  mkuser) read -r password; have user-broken && exit 1
+    [ "$password" = "$(cat "$MAC/password")" ] && : > "$MAC/user-$2" ;;
+  aurora) cat > /dev/null
+    if have linux; then echo x >> "$MAC/linux-twice"; fi
+    printf 'STEP inspect\nSTEP download\nPERCENT 10\nPERCENT 11\n'; "${0%/*}/point"
+    if have linux-broken; then echo "it broke"; exit 1; fi
+    echo "STEP install"; sleep 0.2; "${0%/*}/point"; : > "$MAC/linux"; echo "STEP installed" ;;
+  preset) "${0%/*}/point"; if have preset-broken; then exit 1; fi; : > "$MAC/linux-owner" ;;
+  reboot) die reboot ;;
+  shutdown) die off ;;
+esac

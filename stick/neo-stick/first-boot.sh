@@ -69,9 +69,10 @@ make_user() {
   if id "$name" >/dev/null 2>&1; then stop "The Mac's owner has no secure token."; fi
   log "the owner could not be created: back to Apple's own setup"
   copy_log_to_stick
+  # First, so that a power cut can't leave a Mac without an owner and without setup.
+  rm -f "$root/private/var/db/.AppleSetupDone"; sync
   retire
-  rm -f "$root/private/var/db/.AppleSetupDone"
-  sync; reboot; exit 1
+  reboot; exit 1
 }
 
 join_network() {
@@ -131,7 +132,7 @@ install_linux() {
   banner "Linux is being installed. Please leave the Mac alone."
   mkdir -p "$here/app" && tar -xf "$here/aurora.tar" -C "$here/app" || stop "The Linux installer is damaged."
   app=$here/app/Aurora\ Installer.app
-  executable="$app/Contents/MacOS/$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Contents/Info.plist")"
+  executable="$app/Contents/MacOS/$(defaults read "$app/Contents/Info" CFBundleExecutable)"
   mkdir -p "$here/preset"; : > "$here/linux-status"
   { password | "$executable" --unattended --owner "$(setting USER_NAME)" --profile fedora-gnome \
       --keyboard "$(setting MAC_KEYBOARD)" 2>&1; echo $? > "$here/linux-status"; } |
@@ -162,7 +163,9 @@ main() {
       settle) go linux; reboot; exit 0 ;;
       linux) join_network; install_linux; go preset ;;
       # The Mac went off while the disk was being changed: a person has to look.
-      linux-running) stop "The Mac was interrupted while Linux was being installed." ;;
+      linux-running)
+        if [ "$(cat "$here/linux-status" 2>/dev/null)" = 0 ]; then go preset; continue; fi
+        stop "The Mac was interrupted while Linux was being installed." ;;
       preset) bash "$here/linux-preset.sh" "$here" || log "no preset: Linux will ask its own questions"; go finish ;;
       finish)
         copy_log_to_stick
