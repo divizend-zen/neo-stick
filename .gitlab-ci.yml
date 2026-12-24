@@ -23,7 +23,7 @@ workflow:
   interruptible: true
   timeout: 5 hours
   variables:
-    KUBERNETES_CPU_REQUEST: "10"
+    KUBERNETES_CPU_REQUEST: "7"
     KUBERNETES_CPU_LIMIT: "15"
     KUBERNETES_MEMORY_REQUEST: "12Gi"
     KUBERNETES_MEMORY_LIMIT: "16Gi"
