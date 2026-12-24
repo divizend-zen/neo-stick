@@ -1,0 +1,398 @@
+From 7e47429d5bbdd5ff7682b905f3ee9d1ac570cb0d Mon Sep 17 00:00:00 2001
+From: Zen <zen@divizend.com>
+Date: Thu, 24 Dec 2026 23:18:53 +0100
+Subject: [PATCH] macOS: install without a window with --unattended
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ .../ClosedEngineHelperServer.swift            |  21 ++
+ .../InProcessEngine.swift                     |  61 ++++++
+ .../InstallerExecutionCoordinator.swift       |  24 ++-
+ .../AuroraAppleInstallerApp.swift             |  10 +
+ .../KeyboardLayout.swift                      |   3 +
+ .../UnattendedInstallation.swift              | 195 ++++++++++++++++++
+ 6 files changed, 305 insertions(+), 9 deletions(-)
+ create mode 100644 macOS/Sources/AuroraAppleInstaller/InProcessEngine.swift
+ create mode 100644 macOS/Sources/AuroraAppleInstallerApp/UnattendedInstallation.swift
+
+diff --git a/macOS/Sources/AuroraAppleInstaller/ClosedEngineHelperServer.swift b/macOS/Sources/AuroraAppleInstaller/ClosedEngineHelperServer.swift
+index 076f2fb..041582e 100644
+--- a/macOS/Sources/AuroraAppleInstaller/ClosedEngineHelperServer.swift
++++ b/macOS/Sources/AuroraAppleInstaller/ClosedEngineHelperServer.swift
+@@ -514,6 +514,27 @@
+       }.0
+     }
+ 
++    /// The same execution as a submitted package, for an unattended
++    /// installation whose own process is already root: no XPC connection and
++    /// no resumable job, but every check the helper makes.
++    func executeInProcess(
++      packageDirectory: FileHandle,
++      authorization: MachineOwnerAuthorization,
++      operation: EngineHandoffOperation,
++      installConf: InstallConf?,
++      observe: @escaping @Sendable (String) -> Void
++    ) async throws -> (Data, InstallConfHandoff) {
++      let keepAwake = HelperIdleSleepAssertion(reason: "Aurora installer running installation")
++      defer { keepAwake.release() }
++      try work.beginJob()
++      defer { work.endJob() }
++      return try await InstallerTimingRecorder.attempt(operation.rawValue, observe: observe) {
++        try await executeSubmittedPackage(
++          packageDirectory: packageDirectory, authorization: authorization, operation: operation,
++          progress: nil, jobIdentifier: nil, installConf: installConf)
++      }
++    }
++
+     func executeRegisteredJob(
+       packageDirectory: FileHandle,
+       authorization: MachineOwnerAuthorization,
+diff --git a/macOS/Sources/AuroraAppleInstaller/InProcessEngine.swift b/macOS/Sources/AuroraAppleInstaller/InProcessEngine.swift
+new file mode 100644
+index 0000000..552771e
+--- /dev/null
++++ b/macOS/Sources/AuroraAppleInstaller/InProcessEngine.swift
+@@ -0,0 +1,61 @@
++#if os(macOS)
++  import Darwin
++  import Foundation
++
++  public enum InProcessEngineError: Error, Equatable, Sendable {
++    case rootRequired
++    case unsafeWorkingDirectory
++  }
++
++  /// Runs the helper's engine in this process, for an unattended installation
++  /// that launchd already started as root. The window never sets this: there
++  /// the engine runs only in the separately signed helper.
++  public enum InProcessEngine {
++    private static let lock = NSLock()
++    nonisolated(unsafe) private static var current: ClosedEngineHelperServer?
++
++    static var server: ClosedEngineHelperServer? { lock.withLock { current } }
++
++    /// Uses the helper's root-only working directory and its startup cleanup.
++    public static func start() throws {
++      guard geteuid() == 0 else { throw InProcessEngineError.rootRequired }
++      let path = InstallerProductIdentity.helperWorkingDirectory
++      if mkdir(path, S_IRWXU) != 0, errno != EEXIST {
++        throw InProcessEngineError.unsafeWorkingDirectory
++      }
++      var status = stat()
++      guard lstat(path, &status) == 0, (status.st_mode & S_IFMT) == S_IFDIR,
++        status.st_uid == 0, status.st_mode & 0o077 == 0
++      else { throw InProcessEngineError.unsafeWorkingDirectory }
++      let directory = URL(fileURLWithPath: path, isDirectory: true)
++      RestoreImageCacheHousekeeping.run(in: directory)
++      let server = ClosedEngineHelperServer(
++        workingDirectory: directory, executor: NativeInstallerExecutor())
++      server.removeUnusedImports()
++      server.removeOrphanedRecoveryStaging()
++      lock.withLock { current = server }
++    }
++  }
++
++  struct InProcessEngineSubmitter: EngineHandoffSubmitting {
++    let server: ClosedEngineHelperServer
++    let jobContext: InstallerJobExecutionContext?
++
++    func submit(
++      _ handoff: PreparedEngineHandoff,
++      authorization: MachineOwnerAuthorization,
++      operation: EngineHandoffOperation
++    ) async throws -> Data {
++      let descriptor = Darwin.open(
++        handoff.packageURL.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW)
++      guard descriptor >= 0 else { throw EngineXPCSubmissionError.unsafeHandoffPackage }
++      let directory = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
++      let (result, conf) = try await server.executeInProcess(
++        packageDirectory: directory, authorization: authorization, operation: operation,
++        installConf: jobContext?.installConf,
++        observe: { step in jobContext?.preparation?(step) })
++      jobContext?.completed(conf)
++      return result
++    }
++  }
++#endif
+diff --git a/macOS/Sources/AuroraAppleInstaller/InstallerExecutionCoordinator.swift b/macOS/Sources/AuroraAppleInstaller/InstallerExecutionCoordinator.swift
+index b708d37..cd97dc7 100644
+--- a/macOS/Sources/AuroraAppleInstaller/InstallerExecutionCoordinator.swift
++++ b/macOS/Sources/AuroraAppleInstaller/InstallerExecutionCoordinator.swift
+@@ -97,15 +97,21 @@
+       stubRecoveryPrefetchURL: URL? = nil,
+       deferredPayloadStagingDirectory: URL? = nil
+     ) async throws -> InstallerExecutionProgress {
+-      let submitter = try AuthenticatedEngineXPCSubmitter(
+-        machServiceName: configuration.helperMachServiceName,
+-        helperCodeSigningRequirement:
+-          configuration.helperCodeSigningRequirement,
+-        journalProgress: journalProgress,
+-        jobContext: jobContext
+-      )
+-      // Nothing leaves the app until the helper has answered.
+-      try await submitter.ping()
++      let submitter: any EngineHandoffSubmitting
++      if let server = InProcessEngine.server {
++        submitter = InProcessEngineSubmitter(server: server, jobContext: jobContext)
++      } else {
++        let helper = try AuthenticatedEngineXPCSubmitter(
++          machServiceName: configuration.helperMachServiceName,
++          helperCodeSigningRequirement:
++            configuration.helperCodeSigningRequirement,
++          journalProgress: journalProgress,
++          jobContext: jobContext
++        )
++        // Nothing leaves the app until the helper has answered.
++        try await helper.ping()
++        submitter = helper
++      }
+       // A Stage 1 update refreshes the installation's Recovery app with it.
+       let recoveryTemplate =
+         prepared.review.plan.candidateKind == "reinstall" && operation != .updateStage1
+diff --git a/macOS/Sources/AuroraAppleInstallerApp/AuroraAppleInstallerApp.swift b/macOS/Sources/AuroraAppleInstallerApp/AuroraAppleInstallerApp.swift
+index 83bf202..e6766d3 100644
+--- a/macOS/Sources/AuroraAppleInstallerApp/AuroraAppleInstallerApp.swift
++++ b/macOS/Sources/AuroraAppleInstallerApp/AuroraAppleInstallerApp.swift
+@@ -328,7 +328,17 @@ final class MainWindowCloseGuard: NSObject, NSWindowDelegate {
+   }
+ }
+ 
++/// The window, or with `--unattended` an installation without one.
+ @main
++enum InstallerLaunch {
++  @MainActor static func main() {
++    if let request = UnattendedInstallation.request(CommandLine.arguments) {
++      UnattendedInstallation.run(request)
++    }
++    AuroraAppleInstallerApp.main()
++  }
++}
++
+ struct AuroraAppleInstallerApp: App {
+   @NSApplicationDelegateAdaptor(InstallerApplicationDelegate.self)
+   private var applicationDelegate
+diff --git a/macOS/Sources/AuroraAppleInstallerApp/KeyboardLayout.swift b/macOS/Sources/AuroraAppleInstallerApp/KeyboardLayout.swift
+index 2d3d1b7..b766ee0 100644
+--- a/macOS/Sources/AuroraAppleInstallerApp/KeyboardLayout.swift
++++ b/macOS/Sources/AuroraAppleInstallerApp/KeyboardLayout.swift
+@@ -7,6 +7,7 @@ import IOKit.hid
+ /// none, or one install.conf can't carry: the first boot then asks.
+ @MainActor
+ func currentKeyboardLayout() -> String? {
++  if let chosen = UnattendedInstallation.keyboard { return chosen }
+   guard let source = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue(),
+     let property = TISGetInputSourceProperty(source, kTISPropertyInputSourceID)
+   else { return nil }
+@@ -21,6 +22,8 @@ func currentKeyboardLayout() -> String? {
+ /// first boot types on (see `keymapFitsFirstBoot`).
+ @MainActor
+ func currentKeyboardKeymap() -> String? {
++  // A layout chosen for an unattended installation is handed over by name.
++  if UnattendedInstallation.keyboard != nil { return nil }
+   guard let source = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue(),
+     let property = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData)
+   else { return nil }
+diff --git a/macOS/Sources/AuroraAppleInstallerApp/UnattendedInstallation.swift b/macOS/Sources/AuroraAppleInstallerApp/UnattendedInstallation.swift
+new file mode 100644
+index 0000000..f7f7ea8
+--- /dev/null
++++ b/macOS/Sources/AuroraAppleInstallerApp/UnattendedInstallation.swift
+@@ -0,0 +1,195 @@
++import AuroraAppleInstallerTrustCore
++import AuroraInstallerUXCore
++import Darwin
++import Foundation
++
++/// An installation without a window: `--unattended --owner NAME`, started as
++/// root by launchd, with the owner's macOS password as one line on standard
++/// input. It takes the same steps as the window (inspect, plan, approve,
++/// install) through the same environment, with the size the window recommends.
++/// Approving the startup security change in Recovery stays with the owner.
++///
++/// `--check` stops before anything is approved and needs neither root nor a
++/// password.
++enum UnattendedInstallation {
++  struct Request: Equatable, Sendable {
++    var owner = ""
++    var selection = AuroraInstallationSelection()
++    var keyboard: String?
++    var bytes: UInt64?
++    var checkOnly = false
++  }
++
++  enum Refusal: Error, Equatable, CustomStringConvertible {
++    case usage(String)
++    case unsupportedMac(String)
++    case alreadyInstalled
++    case unfinished(String)
++
++    var description: String {
++      switch self {
++      case .usage(let reason): reason
++      case .unsupportedMac(let reason): "This Mac can't be used: \(reason)"
++      case .alreadyInstalled: "Linux is already installed on this Mac"
++      case .unfinished(let next): "The installation stopped before Recovery (next: \(next))"
++      }
++    }
++  }
++
++  static let flag = "--unattended"
++  nonisolated(unsafe) private(set) static var keyboard: String?
++
++  static func request(_ arguments: [String]) -> Request? {
++    guard arguments.dropFirst().contains(flag) else { return nil }
++    do {
++      return try parse(Array(arguments.dropFirst()))
++    } catch {
++      say("error: \(error)")
++      exit(EX_USAGE)
++    }
++  }
++
++  static func parse(_ arguments: [String]) throws -> Request {
++    var request = Request()
++    var rest = arguments[...]
++    while let option = rest.popFirst() {
++      switch option {
++      case flag: continue
++      case "--check": request.checkOnly = true
++      case "--owner", "--profile", "--keyboard", "--gigabytes":
++        guard let value = rest.popFirst(), !value.isEmpty, !value.hasPrefix("--") else {
++          throw Refusal.usage("\(option) needs a value")
++        }
++        switch option {
++        case "--owner": request.owner = value
++        case "--profile":
++          let offered = DistributionRegistry.installable.flatMap { target in
++            target.desktops.map { AuroraInstallationSelection(target, desktop: $0.desktop) }
++          }
++          guard let match = offered.first(where: { $0.profileID == value }) else {
++            throw Refusal.usage("unknown profile \(value)")
++          }
++          request.selection = match
++        case "--keyboard":
++          guard InstallConf.isValidKeyboard(value) else {
++            throw Refusal.usage("unknown keyboard layout \(value)")
++          }
++          request.keyboard = value
++        default:
++          guard let gigabytes = UInt64(value), (20...4_000).contains(gigabytes) else {
++            throw Refusal.usage("--gigabytes needs a number from 20 to 4000")
++          }
++          request.bytes = gigabytes * 1_000_000_000
++        }
++      default: throw Refusal.usage("unknown option \(option)")
++      }
++    }
++    guard request.checkOnly || !request.owner.isEmpty else {
++      throw Refusal.usage("--owner is missing")
++    }
++    return request
++  }
++
++  @MainActor static func run(_ request: Request) -> Never {
++    keyboard = request.keyboard
++    InstallerLog.setProcessBuffer(
++      InstallerLogBuffer(capacity: 4_096) { entry in
++        if entry.level != .debug { say("\(entry.source): \(entry.message)") }
++      })
++    Task.detached {
++      do {
++        try await perform(request)
++        exit(EXIT_SUCCESS)
++      } catch {
++        say("error: \(error)")
++        exit(EXIT_FAILURE)
++      }
++    }
++    dispatchMain()
++  }
++
++  private static func perform(_ request: Request) async throws {
++    var authorization: MachineOwnerAuthorization?
++    if !request.checkOnly {
++      guard geteuid() == 0 else { throw Refusal.usage("an installation has to run as root") }
++      // Never echoed, never an argument: a terminal is refused.
++      guard isatty(STDIN_FILENO) == 0, let line = readLine(strippingNewline: true) else {
++        throw Refusal.usage("the owner's password has to be piped in as one line")
++      }
++      authorization = try MachineOwnerAuthorization(
++        username: request.owner, password: Data(line.utf8))
++      try InProcessEngine.start()
++    }
++
++    // The app's private folders are created one level deep only.
++    for folder in FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask) {
++      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
++    }
++
++    let environment = LiveInstallerEnvironment(
++      selection: request.selection, helperProbe: { HelperDisplay(status: .current) },
++      stubVersion: nil)
++    step("inspect")
++    let host = try await environment.inspect()
++    guard host.unsupportedModel == nil, !environment.installationBlocked else {
++      throw Refusal.unsupportedMac(host.blockingReason ?? "Aurora doesn't support this model yet")
++    }
++
++    step("plan")
++    guard
++      case .plan(let plan) = try await environment.preparePlan(
++        auroraBytes: request.bytes, progress: { _ in })
++    else { throw Refusal.alreadyInstalled }
++    say(
++      "plan: \(plan.auroraBytes / 1_000_000_000) GB for Linux of "
++        + "\(plan.diskTotalBytes / 1_000_000_000) GB, \(plan.releaseDescription)")
++    guard let authorization else {
++      environment.cancelPayloadPrefetchOnQuit()
++      return step("checked")
++    }
++
++    // The whole download is on the Mac and verified before the disk changes.
++    step("download")
++    environment.approveMeteredPayloadPrefetch()
++    let progress = DownloadProgress()
++    try await environment.prefetchPayload { state in
++      if case .downloading(let done, let total, _) = state { progress.report(done, of: total) }
++    }
++
++    step("install")
++    environment.setEncryptLinuxDisk(true)
++    environment.handOverInstallStatsChoice(false)
++    try environment.approve()
++    let completion = try await environment.execute(
++      operation: .install, authorization: authorization, encryptLinuxDisk: true,
++      journal: { _ in }, preparation: { say("engine: \($0)") })
++    guard completion.nextAction == .enterRecovery else {
++      throw Refusal.unfinished(completion.nextAction.rawValue)
++    }
++    step("installed")
++  }
++
++  /// `STEP name` lines are what a caller follows; everything else is a log.
++  private static func step(_ name: String) { say("STEP \(name)") }
++
++  static func say(_ line: String) {
++    let oneLine = line.replacing("\n", with: " ")
++    try? FileHandle.standardOutput.write(contentsOf: Data((oneLine + "\n").utf8))
++  }
++
++  private final class DownloadProgress: @unchecked Sendable {
++    private let lock = NSLock()
++    private var last = -1
++
++    func report(_ done: UInt64, of total: UInt64) {
++      guard total > 0 else { return }
++      let percent = Int(done * 100 / total)
++      let changed = lock.withLock {
++        guard percent != last else { return false }
++        last = percent
++        return true
++      }
++      if changed { UnattendedInstallation.say("PERCENT \(percent)") }
++    }
++  }
++}
+-- 
+2.39.5
+
