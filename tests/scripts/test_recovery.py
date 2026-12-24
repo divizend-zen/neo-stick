@@ -66,7 +66,7 @@ class Recovery(unittest.TestCase):
         self.prepared()
 
     def test_the_password_is_asked_until_it_works(self):
-        text = self.start('kurz\nzu lang mit Leerzeichen\nXylophonz1\nWinter2026\nWinter2027\nWinter2026\nWinter2026\n')
+        text = self.start('kurs\nzu lang mit Leerzeichen\nXylophonz1\nWinter2026\nWinter2027\nWinter2026\nWinter2026\n')
         for message in ('at least 8 characters.', 'only the letters a to x', 'were different'):
             self.assertIn(message, text)
         self.prepared()

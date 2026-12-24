@@ -82,7 +82,7 @@ main() {
   rm -rf "$target"
   umask 077
   mkdir -p "$target" "$data/Library/LaunchDaemons" &&
-    cp -R "$files/" "$target/" &&
+    cp -R "$files/." "$target/" &&
     printf '%s\n' "$password" > "$target/password" &&
     printf 'user\n' > "$target/stage" ||
     { rm -rf "$target"; stop "The files could not be copied to the Mac."; }

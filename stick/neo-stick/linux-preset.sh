@@ -53,7 +53,7 @@ sha512_crypt() { # sha512_crypt PASSWORD SALT [ROUNDS]
 make_owner_image() { # make_owner_image OUTPUT
   local tree=$here/preset/tree salt key
   rm -rf "$tree"; mkdir -p "$tree"
-  cp -R "$here/linux/" "$tree/"
+  cp -R "$here/linux/." "$tree/"
   mkdir -p "$tree/etc/systemd/system/initrd.target.wants"
   ln -s ../neo-owner-handover.service "$tree/etc/systemd/system/initrd.target.wants/neo-owner-handover.service"
   salt=$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')
