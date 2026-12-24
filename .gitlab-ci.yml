@@ -39,8 +39,7 @@ windows:
   interruptible: true
   script:
     - pwsh -NoProfile -File tests/windows/test.ps1
-    # The computer has PowerShell 5.1: nothing newer may be used.
-    - pwsh -NoProfile -Command 'Install-Module PSScriptAnalyzer -Force -Scope CurrentUser; $r = Invoke-ScriptAnalyzer windows/prepare.ps1 -Settings @{ IncludeRules = @("PSUseCompatibleSyntax", "PSAvoidUsingCmdletAliases"); Rules = @{ PSUseCompatibleSyntax = @{ Enable = $true; TargetVersions = @("5.1") } } }; $r; if ($r) { exit 1 }'
+    - pwsh -NoProfile -File tests/windows/syntax.ps1
 
 .linux:
   stage: test
