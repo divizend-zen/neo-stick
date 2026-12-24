@@ -1,0 +1,45 @@
+# scripts: the setup scripts against stand-ins for macOS, on every push.
+# linux: the real MacBook Neo image, prepared by the stick, starts in an emulator (tests/vm/run.py).
+include:
+  - project: "divizend-infrastructure/infrastructure"
+    ref: main
+    file: "/ci/templates/ci-k8s.yml"
+
+stages: [test]
+
+variables:
+  RUNNER_TAG: "ci-burst"
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api"
+
+.linux:
+  stage: test
+  tags: ["${RUNNER_TAG}"]
+  image: fedora:45
+  interruptible: true
+  timeout: 5 hours
+  variables:
+    KUBERNETES_CPU_REQUEST: "10"
+    KUBERNETES_CPU_LIMIT: "15"
+    KUBERNETES_MEMORY_REQUEST: "12Gi"
+    KUBERNETES_MEMORY_LIMIT: "16Gi"
+  before_script:
+    - dnf -q -y install qemu-system-aarch64-core qemu-device-display-virtio-gpu qemu-device-display-virtio-gpu-pci
+      edk2-aarch64 mtools dosfstools util-linux cpio openssl dtc cryptsetup python3 diffutils
+    - df -h . /tmp; nproc; qemu-system-aarch64 --version
+  artifacts:
+    when: always
+    expire_in: 4 weeks
+    paths: ["vm/*.log", "vm/*.png"]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api"
+    - changes: [stick/neo-stick/linux-preset.sh, "stick/neo-stick/linux/**/*", "tests/vm/**/*", .gitlab-ci.yml]
+
+linux:
+  extends: .linux
+  script:
+    - python3 -u tests/vm/run.py vm

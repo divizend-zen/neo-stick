@@ -1,0 +1,36 @@
+#!/bin/bash
+# Runs inside the started Linux and prints facts for run.py. It changes nothing.
+user=$(cat /run/neo-test/user)
+say() { printf '\nNEO-REPORT %s\n' "$*" > /dev/ttyAMA0; }
+once() { [[ -e /run/neo-test/said-$1 ]] || { : > "/run/neo-test/said-$1"; shift; say "$@"; }; }
+while sleep 5; do
+  if systemctl is-active -q display-manager.service; then once greeter greeter active; fi
+  if loginctl list-sessions --no-legend | awk '{ print $3 }' | grep -qx "$user" && pgrep -u "$user" -x gnome-shell >/dev/null; then
+    once desktop desktop "$user"
+  fi
+  if journalctl -b -o cat -t aurora-firstboot | grep -q 'the owner password now unlocks the disk; the temporary key is gone'; then
+    once rekeyed rekeyed yes
+  fi
+  if [[ -e /run/neo-test/said-greeter && ! -e /run/neo-test/said-facts ]]; then
+    : > /run/neo-test/said-facts
+    say "mode $(journalctl -b -o cat -t aurora-firstboot | sed -n 's/^first-boot mode: //p' | tail -1)"
+    say "groups $(id -nG "$user" 2>&1)"
+    say "name $(getent passwd "$user" | cut -d: -f5)"
+    say "language $(sed -n 's/^LANG=//p' /etc/locale.conf | tr -d '"')"
+    say "keyboard $(localectl status | sed -n 's/^ *X11 Layout: //p')"
+    say "zone $(timedatectl show -p Timezone --value)"
+    say "wifi $(nmcli -g NAME,TYPE connection show | grep -c '^neo-stick\|:802-11-wireless$')"
+    say "esp-leftover $(find /boot/efi/neo-stick /boot/efi/EFI -path '*neo-stick*' 2>/dev/null | wc -l)"
+    say "secrets-left $(find /run/neo-owner -name owner.conf 2>/dev/null | wc -l)"
+    say "selinux $(getenforce)"
+    say "failed $(systemctl --failed --no-legend --plain | awk '{ print $1 }' | tr '\n' ' ')"
+    say "home $(stat -c '%U %a' "$(getent passwd "$user" | cut -d: -f6)") $(ls -dZ "$(getent passwd "$user" | cut -d: -f6)" | cut -d' ' -f1)"
+    journalctl -b -u neo-owner.service -o cat --no-pager | sed 's/^/NEO-OWNER /' > /dev/ttyAMA0
+    say facts done
+  fi
+  if [[ -e /run/neo-test/off ]]; then exit 0; fi
+  if [[ -e /run/neo-test/said-rekeyed && -e /run/neo-test/said-desktop ]] ||
+     [[ -e /run/neo-test/second && -e /run/neo-test/said-desktop ]]; then
+    : > /run/neo-test/off; sleep 20; say off; systemctl poweroff
+  fi
+done

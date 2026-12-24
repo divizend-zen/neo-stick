@@ -1,0 +1,371 @@
+#!/usr/bin/env python3
+"""Starts the real MacBook Neo Linux image with the stick's preset in an emulator.
+
+It lays the disk out as the Aurora installer does, runs the stick's own
+linux-preset.sh on the start partition, and boots through the image's own shim
+and GRUB. The checks are what a person would see: no questions, the sign-in
+screen, one password, the desktop, and after a restart the same password for
+the disk. A cut of the power in between must not change the result.
+
+Usage: run.py WORK_DIR [--cut SERIAL_REGEX]
+Needs: QEMU 11 (older ones corrupt 16K-page guests), EDK2, mtools, cryptsetup.
+"""
+import argparse, hashlib, json, os, pathlib, re, shutil, socket, subprocess, sys, time, urllib.request, uuid, zipfile
+
+HERE = pathlib.Path(__file__).resolve().parent
+STICK = HERE.parent.parent / 'stick' / 'neo-stick'
+SECTOR = 4096
+SETTINGS = dict(USER_NAME='anna', FULL_NAME='Anna Test', WIFI_NAME='Test WLAN', WIFI_PASSWORD='geheim\\123',
+                MAC_KEYBOARD='com.apple.keylayout.German', LINUX_LANGUAGE='de_DE.UTF-8', LINUX_KEYBOARD='de',
+                TIME_ZONE='Europe/Berlin')
+PASSWORD = 'Winter2026abc'
+CONFIGS = ('EFI/fedora/grub.cfg', 'EFI/BOOT/grub.cfg')
+T0 = time.monotonic()
+
+
+def say(text):
+    print(f'[{time.monotonic() - T0:7.1f}s] {text}', flush=True)
+
+
+def run(*args, **options):
+    return subprocess.run([str(a) for a in args], check=True, **options)
+
+
+def output(*args, **options):
+    return run(*args, stdout=subprocess.PIPE, text=True, **options).stdout
+
+
+# --- the disk -----------------------------------------------------------------
+
+def download(work):
+    env = dict(re.findall(r'^(\w+)="?(.*?)"?$', (HERE / 'image.env').read_text(), re.M))
+    archive = work / 'image.zip'
+    with open(archive, 'wb') as out:
+        for number, want in enumerate(env['IMAGE_SHA256'].split()):
+            digest = hashlib.sha256()
+            with urllib.request.urlopen(f"{env['IMAGE_URL']}/{env['IMAGE_ZIP']}.part{number:02d}", timeout=300) as part:
+                while block := part.read(8 << 20):
+                    digest.update(block)
+                    out.write(block)
+            if digest.hexdigest() != want:
+                sys.exit(f'part {number} of the image has the wrong checksum')
+    say('image downloaded, checksums match')
+    return archive
+
+
+def copy_sparse(source, target, offset):
+    position = 0
+    while block := source.read(4 << 20):
+        if block.count(0) != len(block):
+            target.seek(offset + position)
+            target.write(block)
+        position += len(block)
+
+
+def build_disk(work, archive):
+    package = zipfile.ZipFile(archive)
+    sizes = {i.filename: i.file_size for i in package.infolist()}
+    esp = work / 'esp'
+    for name in sizes:
+        if name.startswith('esp/') and not name.endswith('/') and '/boot-' not in name:
+            package.extract(name, work)
+    ids = dict(boot=str(uuid.uuid4()), root=str(uuid.uuid4()), esp_part=str(uuid.uuid4()),
+               boot_part=str(uuid.uuid4()), root_part=str(uuid.uuid4()), serial='1A2B-3C4D')
+    metadata = json.loads(urllib.request.urlopen(
+        re.search(r'^IMAGE_URL=(.*)$', (HERE / 'image.env').read_text(), re.M).group(1)
+        + '/installer-data-fedora-gnome.json', timeout=60).read())['os_list'][0]
+    image = metadata['aurora_install_ids']
+    # What the installer writes to the start partition (install-ids-v1, install.conf).
+    (esp / 'aurora').mkdir(exist_ok=True)
+    (esp / 'omarchy').mkdir(exist_ok=True)
+    (esp / 'aurora/install-ids').write_text(
+        f"format=1\nimage_esp_serial={image['esp_serial']}\nesp_serial={ids['serial']}\n"
+        f"image_boot_uuid={image['boot_uuid']}\nimage_root_uuid={image['root_uuid']}\n"
+        f"boot_partuuid={ids['boot_part']}\nroot_partuuid={ids['root_part']}\n"
+        f"boot_uuid={ids['boot']}\nroot_uuid={ids['root']}\n")
+    (esp / 'omarchy/install.conf').write_text('format=1\nencrypt=1\nlane=rc\n')
+
+    shipped = {name: (esp / name).read_bytes() for name in CONFIGS}
+    stick = work / 'stick'
+    shutil.copytree(STICK, stick)
+    (stick / 'settings.txt').write_text(''.join(f'{k}={v}\r\n' for k, v in SETTINGS.items()))
+    (stick / 'password').write_text(PASSWORD)
+    run('bash', '-c', 'NEO_TEST=1; . "$1/linux-preset.sh" "$1"; preset "$2"', 'preset', stick, esp)
+    say('the stick prepared the start partition')
+    add_reporter(work, esp / 'neo-stick/owner.img')
+
+    esp_bytes, boot_bytes = 524288000, sizes['boot.img']
+    root_bytes = sizes['root.img'] + (1 << 30)
+    starts = [256, 256 + esp_bytes // SECTOR, 256 + (esp_bytes + boot_bytes) // SECTOR]
+    lengths = [n // SECTOR for n in (esp_bytes, boot_bytes, root_bytes)]
+    disk = work / 'disk.raw'
+    with open(disk, 'wb') as file:
+        file.truncate((starts[2] + lengths[2] + 256) * SECTOR)
+    linux = '0FC63DAF-8483-4772-8E79-3D69D8477DE4'
+    types = ['C12A7328-F81F-11D2-BA4B-00A0C93EC93B', linux, linux]
+    table = f'label: gpt\nsector-size: {SECTOR}\n' + ''.join(
+        f'start={s}, size={n}, type={t}, uuid={i}, name="{label}"\n' for s, n, t, i, label in zip(
+            starts, lengths, types, (ids['esp_part'], ids['boot_part'], ids['root_part']), ('EFI', 'Boot', 'Root')))
+    run('sfdisk', '--quiet', '--sector-size', SECTOR, disk, input=table, text=True)
+    fat = work / 'esp.img'
+    write_esp(esp, fat, esp_bytes, ids['serial'])
+    with open(disk, 'r+b') as target:
+        with open(fat, 'rb') as source:
+            copy_sparse(source, target, starts[0] * SECTOR)
+        for name, start in (('boot.img', starts[1]), ('root.img', starts[2])):
+            with package.open(name) as source:
+                copy_sparse(source, target, start * SECTOR)
+    archive.unlink()
+    say('disk ready')
+    return dict(disk=disk, ids=ids, shipped=shipped, starts=starts, lengths=lengths)
+
+
+def write_esp(tree, fat, size, serial):
+    with open(fat, 'wb') as file:
+        file.truncate(size)
+    run('mkfs.vfat', '-F32', '-S', SECTOR, '-i', serial.replace('-', ''), '-n', 'EFI-AURORA', fat,
+        stdout=subprocess.DEVNULL)
+    run('mcopy', '-i', fat, '-s', '-Q', *sorted(tree.iterdir()), '::/')
+
+
+def add_reporter(work, image, second=False):
+    """Append the test's own reporter as a further archive; the stick's part stays byte for byte."""
+    tree = work / 'reporter'
+    shutil.rmtree(tree, ignore_errors=True)
+    wants = tree / 'etc/systemd/system/initrd.target.wants'
+    wants.mkdir(parents=True)
+    (tree / 'etc/systemd/journald.conf.d').mkdir()
+    shutil.copy(HERE / 'guest/journal.conf', tree / 'etc/systemd/journald.conf.d/neo-test.conf')
+    shutil.copy(HERE / 'guest/neo-test.service', wants.parent)
+    (wants / 'neo-test.service').symlink_to('../neo-test.service')
+    (tree / 'neo-test').mkdir()
+    for name in ('journal.conf', 'neo-report.service', 'report.sh'):
+        shutil.copy(HERE / 'guest' / name, tree / 'neo-test')
+    (tree / 'neo-test/user').write_text(SETTINGS['USER_NAME'])
+    if second:
+        (tree / 'neo-test/second').write_text('')
+    archive = subprocess.run('find . ! -name . | LC_ALL=C sort | cpio -o -H newc --quiet', shell=True, cwd=tree,
+                             check=True, stdout=subprocess.PIPE).stdout
+    with open(image, 'ab') as file:
+        file.write(b'\0' * (-file.tell() % 512) + archive)
+
+
+def esp_file(info, name):
+    offset = info['starts'][0] * SECTOR
+    result = subprocess.run(['mtype', '-i', f"{info['disk']}@@{offset}", f'::/{name}'], stdout=subprocess.PIPE,
+                            stderr=subprocess.DEVNULL)
+    return result.stdout if result.returncode == 0 else None
+
+
+# --- the emulated Mac -----------------------------------------------------------
+
+class Machine:
+    def __init__(self, work, info, name):
+        self.work, self.name, self.lines, self.partial = work, name, [], b''
+        self.log = open(work / f'{name}.log', 'wb')
+        self.qmp_path = f'/tmp/neo-{os.getpid()}-{name}.sock'
+        dtb = work / 'machine.dtb'
+        devices = ['-m', '6144', '-smp', '8', '-cpu', 'max', '-accel', 'tcg,thread=multi',
+                   '-drive', f"if=none,id=os,format=raw,cache=writeback,file={info['disk']}",
+                   '-device', 'nvme,serial=neo,drive=os,logical_block_size=4096,physical_block_size=4096',
+                   '-device', 'virtio-gpu-pci,xres=1280,yres=800', '-device', 'virtio-keyboard-pci',
+                   '-device', 'virtio-rng-pci', '-nic', 'none', '-display', 'none', '-monitor', 'none']
+        firmware = ['-drive', 'if=pflash,format=raw,readonly=on,file=/usr/share/edk2/aarch64/QEMU_EFI-pflash.raw',
+                    '-drive', f"if=pflash,format=raw,file={work / 'vars.raw'}"]
+        if not dtb.exists():
+            shutil.copy('/usr/share/edk2/aarch64/vars-template-pflash.raw', work / 'vars.raw')
+            run('qemu-system-aarch64', '-machine', f'virt,gic-version=3,acpi=off,dumpdtb={dtb}', *devices, *firmware,
+                stderr=subprocess.DEVNULL)
+            # On a Mac, Aurora's Stage 2 tells Linux which partition it was started from.
+            for key in ('aurora,efi-system-partition', 'asahi,efi-system-partition'):
+                run('fdtput', '-t', 's', dtb, '/chosen', key, info['ids']['esp_part'])
+        self.process = subprocess.Popen(
+            ['qemu-system-aarch64', '-machine', 'virt,gic-version=3,acpi=off', '-dtb', str(dtb), *devices, *firmware,
+             '-serial', 'stdio', '-qmp', f'unix:{self.qmp_path},server=on,wait=off'],
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        os.set_blocking(self.process.stdout.fileno(), False)
+        self.shots, self.next_shot = 0, time.monotonic() + 60
+
+    def qmp(self, command, **arguments):
+        with socket.socket(socket.AF_UNIX) as connection:
+            connection.settimeout(60)
+            connection.connect(self.qmp_path)
+            stream = connection.makefile('rwb', buffering=0)
+            stream.readline()
+            for name, values in (('qmp_capabilities', {}), (command, arguments)):
+                stream.write(json.dumps({'execute': name, 'arguments': values}).encode() + b'\n')
+                while 'return' not in (answer := json.loads(stream.readline())):
+                    if 'error' in answer:
+                        raise RuntimeError(answer['error'])
+
+    def key(self, *codes):
+        self.qmp('send-key', keys=[{'type': 'qcode', 'data': code} for code in codes], **{'hold-time': 80})
+        time.sleep(0.4)
+
+    def type(self, text):
+        for letter in text:
+            self.key(*(['shift'] if letter.isupper() else []), letter.lower())
+        self.key('ret')
+
+    def screenshot(self, label=''):
+        self.shots += 1
+        path = self.work / f'{self.name}-{self.shots:03d}{label and "-" + label}.png'
+        try:
+            self.qmp('screendump', filename=str(path), format='png')
+        except (OSError, RuntimeError, ValueError) as problem:
+            say(f'no screenshot: {problem}')
+
+    def poll(self):
+        time.sleep(0.3)
+        data = self.process.stdout.read() or b''
+        self.log.write(data)
+        self.log.flush()
+        *lines, self.partial = (self.partial + data).split(b'\n')
+        fresh = [re.sub(r'\x1b\[[0-9;?]*[A-Za-z]', '', line.decode('utf-8', 'replace')).strip() for line in lines]
+        self.lines += fresh
+        for line in fresh:
+            if re.search(r'NEO-|aurora-firstboot|aurora-root|neo-owner|Failed to start|emergency mode', line):
+                say(f'  {line[:200]}')
+        if time.monotonic() > self.next_shot:
+            self.next_shot = time.monotonic() + 60
+            self.screenshot()
+
+    def wait(self, pattern, minutes, what):
+        """Wait for a line. Lines that came earlier count too."""
+        expression, deadline, seen = re.compile(pattern), time.monotonic() + minutes * 60, 0
+        while True:
+            for line in self.lines[seen:]:
+                if expression.search(line):
+                    say(f'{what}: yes')
+                    return line
+            seen = len(self.lines)
+            if self.process.poll() is not None:
+                self.stop()
+                sys.exit(f'FAILED: the machine switched off while waiting for: {what}')
+            if time.monotonic() > deadline:
+                self.screenshot('timeout')
+                self.stop()
+                sys.exit(f'FAILED: {what} did not happen within {minutes} minutes')
+            self.poll()
+
+    def wait_off(self, minutes):
+        deadline = time.monotonic() + minutes * 60
+        while self.process.poll() is None and time.monotonic() < deadline:
+            self.poll()
+        clean = self.process.poll() is not None
+        self.stop()
+        return clean
+
+    def stop(self):
+        if self.process.poll() is None:
+            self.process.kill()
+        self.process.wait()
+        self.log.close()
+
+
+# --- the checks -----------------------------------------------------------------
+
+def check(name, got, want):
+    good = want(got) if callable(want) else got == want
+    say(f"{'ok    ' if good else 'WRONG '} {name}: {got}")
+    return good
+
+
+def sign_in(machine):
+    time.sleep(45)  # The greeter still has to draw itself.
+    machine.screenshot('greeter')
+    machine.key('ret')  # Choose the only account shown.
+    time.sleep(15)
+    machine.screenshot('password')
+    machine.type(PASSWORD)
+
+
+def first_start(work, info, cut):
+    if cut:
+        machine = Machine(work, info, 'cut')
+        machine.wait(cut, 90, f'the moment to cut the power ({cut})')
+        machine.stop()
+        say('power cut')
+    machine = Machine(work, info, 'first')
+    machine.wait('NEO-REPORT facts done', 120, 'the sign-in screen came without a question')
+    facts = dict(re.findall(r'^NEO-REPORT (\S+) ?(.*)$', '\n'.join(machine.lines), re.M))
+    good = [
+        check('Aurora asked nothing', facts.get('mode'), 'preprovisioned-account'),
+        check('administrator', facts.get('groups', '').split(), lambda groups: 'wheel' in groups),
+        check('name', facts.get('name'), SETTINGS['FULL_NAME']),
+        check('language', facts.get('language'), SETTINGS['LINUX_LANGUAGE']),
+        check('keyboard', facts.get('keyboard'), SETTINGS['LINUX_KEYBOARD']),
+        check('time zone', facts.get('zone'), SETTINGS['TIME_ZONE']),
+        check('Wi-Fi saved', facts.get('wifi'), '1'),
+        check('left on the start partition', facts.get('esp-leftover'), '0'),
+        check('settings with the password hash left', facts.get('secrets-left'), '0'),
+        check('home folder', facts.get('home', ''), lambda home: home.startswith('anna 700')),
+        check('failed services', facts.get('failed', '?').split(), lambda units: not [u for u in units if 'neo' in u]),
+    ]
+    sign_in(machine)
+    machine.wait('NEO-REPORT desktop', 30, 'the password opens the desktop')
+    time.sleep(60)
+    machine.screenshot('desktop')
+    machine.wait('NEO-REPORT rekeyed', 60, 'the disk now has the same password')
+    good.append(check('switched off cleanly', machine.wait_off(20), True))
+    for name in CONFIGS:
+        good.append(check(f'{name} is as shipped', esp_file(info, name) == info['shipped'][name], True))
+        good.append(check(f'{name} backup gone', esp_file(info, name + '.neo-stick'), None))
+    good.append(check('owner.img gone', esp_file(info, 'neo-stick/owner.img'), None))
+    good.append(check('the password opens the disk', opens(work, info, PASSWORD), True))
+    good.append(check('a wrong password does not', opens(work, info, PASSWORD + 'x'), False))
+    return good
+
+
+def opens(work, info, password):
+    header = work / 'header.img'
+    with open(info['disk'], 'rb') as disk, open(header, 'wb') as out:
+        disk.seek(info['starts'][2] * SECTOR)
+        out.write(disk.read(64 << 20))
+    return subprocess.run(['cryptsetup', 'open', '--test-passphrase', '--key-file', '-', str(header)],
+                          input=password.encode(), stderr=subprocess.DEVNULL).returncode == 0
+
+
+def second_start(work, info):
+    """The everyday start. Only the test's reporter is added; everything else is what the first start left."""
+    reporter = work / 'reporter.img'
+    reporter.write_bytes(b'')
+    add_reporter(work, reporter, second=True)
+    config = work / 'second.cfg'
+    config.write_text(info['shipped'][CONFIGS[0]].decode().replace(
+        '  configfile ($root)/grub2/grub.cfg',
+        '  set tuned_initrd="($aurora_esp)/reporter.img"\n  export tuned_initrd\n  set boot="$aurora_esp"\n'
+        '  set default=0\n  set timeout=0\n  insmod blscfg\n  blscfg'))
+    where = f"{info['disk']}@@{info['starts'][0] * SECTOR}"
+    run('mcopy', '-o', '-i', where, reporter, '::/reporter.img')
+    for name in CONFIGS:
+        run('mcopy', '-o', '-i', where, config, f'::/{name}')
+    machine = Machine(work, info, 'second')
+    machine.wait(r'aurora-initrd-root|Prepare and unlock the Aurora root', 30, 'the start reached the disk password')
+    time.sleep(60)
+    machine.screenshot('disk-password')
+    machine.type(PASSWORD)
+    machine.wait('NEO-REPORT greeter', 60, 'the password unlocks the disk')
+    facts_line = machine.wait('NEO-REPORT mode', 10, 'facts')
+    say(facts_line)
+    sign_in(machine)
+    machine.wait('NEO-REPORT desktop', 30, 'the password opens the desktop again')
+    time.sleep(30)
+    machine.screenshot('desktop')
+    return [check('switched off cleanly', machine.wait_off(20), True)]
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('work', type=pathlib.Path)
+    parser.add_argument('--cut')
+    options = parser.parse_args()
+    options.work.mkdir(parents=True, exist_ok=True)
+    info = build_disk(options.work, download(options.work))
+    good = first_start(options.work, info, options.cut) + second_start(options.work, info)
+    say('PASSED' if all(good) else 'FAILED')
+    return 0 if all(good) else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

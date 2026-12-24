@@ -1,0 +1,14 @@
+[Unit]
+Description=Neo stick test: carry the reporter into the installed system
+DefaultDependencies=no
+After=initrd-root-fs.target
+Before=initrd-cleanup.service initrd-switch-root.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/mkdir -p /run/systemd/system/multi-user.target.wants /run/systemd/journald.conf.d
+ExecStart=/usr/bin/cp -r /neo-test /run/neo-test
+ExecStart=/usr/bin/cp /neo-test/journal.conf /run/systemd/journald.conf.d/neo-test.conf
+ExecStart=/usr/bin/cp /neo-test/neo-report.service /run/systemd/system/neo-report.service
+ExecStart=/usr/bin/ln -sf ../neo-report.service /run/systemd/system/multi-user.target.wants/neo-report.service

@@ -1,0 +1,6 @@
+[Unit]
+Description=Neo stick test: report what the first start did
+After=local-fs.target
+
+[Service]
+ExecStart=/usr/bin/bash /run/neo-test/report.sh
