@@ -322,12 +322,17 @@ def first_start(work, info, cut):
     machine.wait('NEO-REPORT rekeyed', 60, 'the disk now has the same password')
     good.append(check('switched off cleanly', machine.wait_off(20), True))
     for name in CONFIGS:
-        good.append(check(f'{name} is as shipped', esp_file(info, name) == info['shipped'][name], True))
-        good.append(check(f'{name} backup gone', esp_file(info, name + '.neo-stick'), None))
+        good.append(check(f'{name} is as shipped, with this installation\'s IDs',
+                          without_ids(esp_file(info, name)) == without_ids(info['shipped'][name]), True))
+        good.append(check(f'{name}.new gone', esp_file(info, name + '.new'), None))
     good.append(check('owner.img gone', esp_file(info, 'neo-stick/owner.img'), None))
     good.append(check('the password opens the disk', opens(work, info, PASSWORD), True))
     good.append(check('a wrong password does not', opens(work, info, PASSWORD + 'x'), False))
     return good
+
+
+def without_ids(text):
+    return re.sub(rb'[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}', b'ID', text or b'missing')
 
 
 def opens(work, info, password):
@@ -345,7 +350,7 @@ def second_start(work, info):
     reporter.write_bytes(b'')
     add_reporter(work, reporter, second=True)
     config = work / 'second.cfg'
-    config.write_text(info['shipped'][CONFIGS[0]].decode().replace(
+    config.write_text(esp_file(info, CONFIGS[0]).decode().replace(
         '  configfile ($root)/grub2/grub.cfg',
         '  set tuned_initrd="($aurora_esp)/reporter.img"\n  export tuned_initrd\n  set boot="$aurora_esp"\n'
         '  set default=0\n  set timeout=0\n  insmod blscfg\n  blscfg'))

@@ -55,9 +55,15 @@ relabel "$home" "$root/etc/passwd" "$root/etc/shadow" "$root/etc/group" "$root/e
   "$root/etc/NetworkManager/system-connections"
 sync
 
-# Done: the start partition goes back to exactly what the image shipped.
-for config in "$esp"/EFI/*/grub.cfg.neo-stick; do
-  [[ ! -f $config ]] || mv -f "$config" "${config%.neo-stick}"
-done
+# Done. The settings go first: without owner.img, Linux starts as usual even if
+# the power fails before the lines in grub.cfg are gone. Only those lines go,
+# because Aurora writes this installation's IDs into the same files.
 rm -rf "$esp/neo-stick" "$(dirname "$conf")/owner.conf"
+sync
+for config in "$esp"/EFI/*/grub.cfg; do
+  grep -q '^# neo-stick begin$' "$config" || continue
+  sed -e '/^# neo-stick begin$/,/^# neo-stick else$/d' -e '/^# neo-stick fi$/,/^# neo-stick end$/d' "$config" > "$config.new"
+  sync
+  mv -f "$config.new" "$config"
+done
 sync
