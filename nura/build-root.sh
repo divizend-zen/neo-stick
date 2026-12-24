@@ -50,6 +50,12 @@ apk add --no-scripts $packages | tail -3
 say "run the packages' scripts"
 emulator=$(command -v qemu-aarch64-static || command -v qemu-aarch64)
 inside() { proot -0 -q "$emulator" -r "$root" -b /dev -b /proc -b /etc/resolv.conf -w / /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root "$@"; }
+# proot's shortcut through seccomp doesn't survive every container's own filter.
+export PROOT_NO_SECCOMP=1
+ls -la "$root/bin" "$root/bin/busybox" "$root/lib" "$emulator"; file -L "$emulator" 2>/dev/null || true
+"$emulator" -L "$root" "$root/bin/busybox" uname -m || echo "emulator alone: exit $?"
+proot -0 -r / /bin/true || echo "proot alone: exit $?"
+proot -v 1 -0 -q "$emulator" -r "$root" -w / /bin/busybox uname -m || echo "both: exit $?"
 inside /bin/busybox uname -m
 inside /bin/busybox --install -s || true
 inside /sbin/apk fix --reinstall --no-interactive 2>&1 | tail -40
