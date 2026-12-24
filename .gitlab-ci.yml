@@ -62,6 +62,8 @@ windows:
     expire_in: 4 weeks
     paths: ["vm/*.log", "vm/*.png"]
   rules:
+    - if: $SKIP_LINUX
+      when: never
     - if: $CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api"
     - changes: [stick/neo-stick/linux-preset.sh, "stick/neo-stick/linux/**/*", "tests/vm/**/*", .gitlab-ci.yml]
 
