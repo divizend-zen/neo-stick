@@ -360,6 +360,7 @@ def main():
     parser.add_argument('work', type=pathlib.Path)
     parser.add_argument('--cut')
     options = parser.parse_args()
+    options.work = options.work.resolve()
     options.work.mkdir(parents=True, exist_ok=True)
     info = build_disk(options.work, download(options.work))
     good = first_start(options.work, info, options.cut) + second_start(options.work, info)
