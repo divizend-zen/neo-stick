@@ -4,7 +4,7 @@ import concurrent.futures, os, pathlib, shutil, subprocess, tarfile, tempfile, u
 HERE = pathlib.Path(__file__).resolve().parent
 STICK = HERE.parent.parent / 'stick' / 'neo-stick'
 COMMANDS = ('id sysadminctl sw_vers curl networksetup softwareupdate startosinstall pmset stat defaults killall '
-            'caffeinate reboot shutdown sync mkuser aurora preset point').split()
+            'caffeinate chown systemsetup reboot shutdown sync mkuser aurora preset point').split()
 OFFER = ('Software Update found the following new or updated software:\n* Label: macOS Golden Gate {0}-{0}\n'
          '\tTitle: macOS Golden Gate {0}, Version: {0}, Size: 9000000KiB, Recommended: YES, Action: restart,\n')
 
@@ -25,7 +25,8 @@ class Mac:
         shutil.copy(STICK / 'first-boot.sh', self.root / 'Volumes/NEO/neo-stick')
         (self.home / 'settings.txt').write_text(
             'USER_NAME=anna\r\nFULL_NAME=Anna Test\r\nWIFI_NAME=Test WLAN\r\nWIFI_PASSWORD=geheim\r\n'
-            'MAC_KEYBOARD=com.apple.keylayout.German\r\n')
+            'MAC_KEYBOARD=com.apple.keylayout.German\r\nMAC_KEYBOARD_ID=3\r\nMAC_KEYBOARD_NAME=German\r\n'
+            'LINUX_LANGUAGE=de_DE.UTF-8\r\nLINUX_KEYBOARD=de\r\nTIME_ZONE=Europe/Berlin\r\n')
         (self.home / 'password').write_text('Winter2026\n')
         (self.home / 'stage').write_text('user\n')
         (self.home / 'mkuser.sh').write_text(f'exec "{self.bin}/mkuser" "$@"\n')
@@ -94,6 +95,13 @@ class FirstBoot(unittest.TestCase):
 
     def test_a_new_mac_gets_both_systems(self):
         self.assertEqual(self.ends('both systems').read('macos'), '27.2')
+
+    def test_macos_speaks_the_owners_language(self):
+        history = self.ends('both systems').read('history')
+        for place in ('Library/Preferences', 'Users/anna/Library/Preferences'):
+            self.assertRegex(history, rf'defaults write \S*root/{place}/.GlobalPreferences AppleLanguages -array de-DE\n')
+            self.assertRegex(history, rf'root/{place}/com.apple.HIToolbox AppleSelectedInputSources -array .*<integer>3</integer>.*<string>German<')
+        self.assertIn('systemsetup -settimezone Europe/Berlin\n', history)
 
     def test_a_current_mac_is_not_updated(self):
         self.assertNotIn('softwareupdate', self.ends('both systems', macos='27.10').read('history'))

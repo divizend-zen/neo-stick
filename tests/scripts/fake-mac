@@ -34,7 +34,7 @@ case $name in
   defaults)
     case $1 in
       read) echo Fake ;;
-      write) printf '%s\n' "$4" > "$MAC/banner" ;;
+      write) if [ "$3" = LoginwindowText ]; then printf '%s\n' "$4" > "$MAC/banner"; fi ;;
       delete) rm -f "$MAC/banner" ;;
     esac ;;
   mkuser) read -r password; have user-broken && exit 1

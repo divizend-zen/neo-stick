@@ -75,6 +75,27 @@ make_user() {
   reboot; exit 1
 }
 
+# What Apple's setup would have asked first: language, keyboard and time zone,
+# for the sign-in screen, for the owner and for everybody who comes later.
+localize() {
+  local locale layout number name file key
+  locale=$(setting LINUX_LANGUAGE); locale=${locale%%.*}
+  layout=$(setting MAC_KEYBOARD_NAME); number=$(setting MAC_KEYBOARD_ID); name=$(setting USER_NAME)
+  for file in "$root/Library/Preferences" "$root/Users/$name/Library/Preferences"; do
+    mkdir -p "$file"
+    if [ -n "$locale" ]; then
+      defaults write "$file/.GlobalPreferences" AppleLanguages -array "$(printf '%s' "$locale" | tr _ -)"
+      defaults write "$file/.GlobalPreferences" AppleLocale "$locale"
+    fi
+    [ -z "$layout" ] || [ -z "$number" ] || for key in AppleEnabledInputSources AppleSelectedInputSources; do
+      defaults write "$file/com.apple.HIToolbox" $key -array \
+        "<dict><key>InputSourceKind</key><string>Keyboard Layout</string><key>KeyboardLayout ID</key><integer>$number</integer><key>KeyboardLayout Name</key><string>$layout</string></dict>"
+    done
+  done
+  chown -R "$name" "$root/Users/$name/Library/Preferences"
+  systemsetup -settimezone "$(setting TIME_ZONE)" >/dev/null 2>&1 || log "the time zone was not set"
+}
+
 join_network() {
   local device wifi tries=0
   wifi=$(setting WIFI_NAME)
@@ -156,7 +177,7 @@ main() {
   pmset -a disablesleep 1 >/dev/null 2>&1 || true
   while :; do
     case $(stage) in
-      user) make_user; banner "This Mac is being set up. Please leave it alone."; go network ;;
+      user) make_user; localize || log "language and keyboard were not set"; banner "This Mac is being set up. Please leave it alone."; go network ;;
       network) join_network; go update ;;
       update) join_network; update_macos; go settle ;;
       # Aurora wants one more start after an update before it changes the disk.
