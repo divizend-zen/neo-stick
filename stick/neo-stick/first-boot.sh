@@ -139,7 +139,8 @@ install_linux() {
       case $line in
         "PERCENT "*0) banner "Linux is being downloaded: ${line#PERCENT }%. Please leave the Mac alone." ;;
         "PERCENT "*) ;;
-        "STEP install") banner "Linux is being installed. Please leave the Mac alone and the lid open." ;;
+        # Only from here on does the disk change; before that, a new try is safe.
+        "STEP install") go linux-running; banner "Linux is being installed. Please leave the Mac alone and the lid open." ;;
         *) log "aurora: $line" ;;
       esac
     done
@@ -159,7 +160,7 @@ main() {
       update) join_network; update_macos; go settle ;;
       # Aurora wants one more start after an update before it changes the disk.
       settle) go linux; reboot; exit 0 ;;
-      linux) join_network; go linux-running; install_linux; go preset ;;
+      linux) join_network; install_linux; go preset ;;
       # The Mac went off while the disk was being changed: a person has to look.
       linux-running) stop "The Mac was interrupted while Linux was being installed." ;;
       preset) bash "$here/linux-preset.sh" "$here" || log "no preset: Linux will ask its own questions"; go finish ;;

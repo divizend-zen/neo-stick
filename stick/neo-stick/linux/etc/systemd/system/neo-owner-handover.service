@@ -1,0 +1,15 @@
+[Unit]
+Description=Hand the owner's settings to the installed system
+DefaultDependencies=no
+After=initrd-root-fs.target
+Before=initrd-cleanup.service initrd-switch-root.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/mkdir -p /run/systemd/system/aurora-firstboot.service.wants /run/systemd/system/multi-user.target.wants
+ExecStart=/usr/bin/cp -r /neo-owner /run/neo-owner
+ExecStart=/usr/bin/chmod -R go= /run/neo-owner
+ExecStart=/usr/bin/cp /neo-owner/neo-owner.service /run/systemd/system/neo-owner.service
+ExecStart=/usr/bin/ln -sf ../neo-owner.service /run/systemd/system/aurora-firstboot.service.wants/neo-owner.service
+ExecStart=/usr/bin/ln -sf ../neo-owner.service /run/systemd/system/multi-user.target.wants/neo-owner.service

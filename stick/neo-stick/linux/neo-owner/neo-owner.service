@@ -1,0 +1,10 @@
+[Unit]
+Description=Create the owner chosen on the setup stick
+After=local-fs.target systemd-tmpfiles-setup.service
+Before=aurora-firstboot.service display-manager.service systemd-user-sessions.service NetworkManager.service
+RequiresMountsFor=/home /boot/efi
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/bash /run/neo-owner/owner.sh
