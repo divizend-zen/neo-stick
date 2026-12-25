@@ -76,6 +76,12 @@ cp "$fedora/etc/fstab" "$root/etc/fstab"
 printf 'aurora-btrfs-v1\n' > "$root/usr/lib/aurora/image-format"
 install -d -m 0700 "$root/var/lib/aurora/firstboot"
 : > "$root/var/lib/aurora/firstboot/pending"
+# Aurora rebuilds the initrd with dracut when the keyboard changes. NURA keeps
+# Aurora's initrd, so a small tool under dracut's names adds just the keyboard.
+install -Dm755 "$here/files/initrd-keyboard" "$root/usr/lib/neo-stick/initrd-keyboard"
+install -d "$root/usr/local/bin"
+ln -s ../../lib/neo-stick/initrd-keyboard "$root/usr/local/bin/dracut"
+ln -s ../../lib/neo-stick/initrd-keyboard "$root/usr/local/bin/lsinitrd"
 cat "$root/etc/fstab" "$root/etc/aurora/image-layout"
 
 say "services"

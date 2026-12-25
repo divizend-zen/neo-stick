@@ -1,0 +1,81 @@
+#!/usr/bin/python3
+"""Stands in for dracut and lsinitrd in the one job Aurora's first start gives them:
+the question for the disk password at every start uses the owner's keyboard.
+
+NURA keeps the initrd Aurora built for this Mac, which already has every
+keymap. The kernel reads further archives behind it, and a later file wins. So
+"rebuilding" adds a small archive with this system's /etc/vconsole.conf.
+"""
+import glob
+import os
+import subprocess
+import sys
+
+BOOT, CONFIG = os.environ.get('NEO_BOOT', '/boot'), os.environ.get('NEO_VCONSOLE', '/etc/vconsole.conf')
+NAME, MARK = 'etc/vconsole.conf', b'etc/.neo-stick-keyboard\0'
+
+
+def entry(name, data=b'', mode=0o100644):
+    fields = (0, mode, 0, 0, 1, 0, len(data), 0, 0, 0, 0, len(name) + 1, 0)
+    head = b'070701' + b''.join(b'%08X' % field for field in fields) + name.encode() + b'\0'
+    return head.ljust(-(-len(head) // 4) * 4, b'\0') + data.ljust(-(-len(data) // 4) * 4, b'\0')
+
+
+def split(image):
+    """The initrd as Aurora built it (with padding), and the settings added behind it."""
+    mark = image.rfind(MARK)
+    start = mark - 110
+    if mark < 0 or image[start:start + 6] != b'070701':
+        return image, None
+    first = start + len(entry(MARK[:-1].decode()))
+    size = int(image[first + 54:first + 62], 16)
+    data = first + -(-(110 + len(NAME) + 1) // 4) * 4
+    return image[:start], image[data:data + size]
+
+
+def shipped(image):
+    """The settings inside the compressed initrd."""
+    from compression import zstd
+    archive = zstd.ZstdDecompressor().decompress(image) if image[:4] == b'\x28\xb5\x2f\xfd' else image
+    place = archive.find(NAME.encode() + b'\0')
+    if place < 110 or archive[place - 110:place - 104] != b'070701':
+        return None
+    size = int(archive[place - 56:place - 48], 16)
+    data = place - 110 + -(-(110 + len(NAME) + 1) // 4) * 4
+    return archive[data:data + size]
+
+
+def add_keyboard():
+    with open(CONFIG, 'rb') as file:
+        settings = file.read()
+    images = glob.glob(f'{BOOT}/initramfs-*.img')
+    for path in images:
+        with open(path, 'rb') as file:
+            base, _ = split(file.read())
+        base = base.ljust(-(-len(base) // 4) * 4, b'\0')
+        with open(path + '.new', 'wb', opener=lambda name, flags: os.open(name, flags, 0o600)) as file:
+            file.write(base + entry(MARK[:-1].decode()) + entry(NAME, settings) + entry('TRAILER!!!', mode=0))
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(path + '.new', path)
+    subprocess.run(['sync', BOOT], check=True)
+    return 0 if images else 1
+
+
+def main():
+    program, words = os.path.basename(sys.argv[0]), sys.argv[1:]
+    if program == 'dracut' and words == ['--regenerate-all', '--force']:
+        return add_keyboard()
+    if program == 'lsinitrd' and words and words[1:] in ([], ['-f', NAME]):
+        with open(words[0], 'rb') as file:
+            base, settings = split(file.read())
+        settings = shipped(base) if settings is None else settings
+        if settings is None:
+            return 1
+        sys.stdout.write(settings.decode() if words[1:] else f'-rw-r--r-- 1 root root {len(settings)} {NAME}\n')
+        return 0
+    sys.exit(f'{program}: this system keeps the initrd Aurora built; only the keyboard can change')
+
+
+if __name__ == '__main__':
+    sys.exit(main())

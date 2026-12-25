@@ -30,6 +30,7 @@ scripts:
     - bash --version | grep -q 'version 3.2.57'
     - find stick aurora tests -name '*.sh' -print0 | xargs -0 shellcheck -S warning
     - python3 tests/scripts/test_payload.py
+    - python3 tests/scripts/test_initrd_keyboard.py
     - python3 tests/scripts/test_recovery.py
     - python3 tests/scripts/test_first_boot.py
 
