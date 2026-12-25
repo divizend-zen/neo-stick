@@ -1,0 +1,4 @@
+{
+  "helper_mach_service_name": "org.aurorasilicon.installer.helper",
+  "helper_code_signing_requirement": "identifier \"org.aurorasilicon.installer.helper\""
+}

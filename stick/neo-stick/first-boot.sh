@@ -155,7 +155,7 @@ install_linux() {
   app=$here/app/Aurora\ Installer.app
   executable="$app/Contents/MacOS/$(defaults read "$app/Contents/Info" CFBundleExecutable)"
   mkdir -p "$here/preset"; : > "$here/linux-status"
-  { password | "$executable" --unattended --owner "$(setting USER_NAME)" --profile fedora-gnome \
+  { password | "$executable" --unattended --owner "$(setting USER_NAME)" --profile nura-gnome \
       --keyboard "$(setting MAC_KEYBOARD)" 2>&1; echo $? > "$here/linux-status"; } |
     while IFS= read -r line; do
       case $line in

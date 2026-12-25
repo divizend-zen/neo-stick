@@ -90,6 +90,8 @@ inside passwd -l root || true
 inside systemctl set-default graphical.target
 inside systemctl enable gdm.service NetworkManager.service aurora-firstboot.service aurora-gpu-ready.service
 inside systemctl mask systemd-firstboot.service
+# NURA opens SSH with a password, for phones without a keyboard. A laptop doesn't need that.
+inside systemctl disable sshd.service || true
 inside systemctl list-unit-files --state=enabled --no-legend --no-pager
 find "$root/usr/lib/pam.d" "$root/etc/pam.d" "$root/usr/share/pam.d" -name '*gdm*' 2>/dev/null || true
 inside /bin/sh -c 'command -v unix_chkpwd logger useradd localectl; ls -la /sbin/unix_chkpwd /lib/security/pam_exec.so /usr/lib/security/pam_exec.so; getent passwd | tail -5; locale -a | head -20' || true

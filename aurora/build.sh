@@ -1,10 +1,12 @@
 #!/bin/bash
 # Builds "Aurora Installer.app" with the unattended mode, on a Mac: the official
 # release app, checked against its published SHA-256, with only its main program
-# replaced by one built from the same commit plus unattended.patch.
+# replaced by one built from the same commit plus unattended.patch, and with the
+# profile of our NURA image (nura/payload.py) next to Aurora's own profiles.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd -P)
-out=${1:?usage: build.sh OUTPUT_DIRECTORY}
+out=${1:?usage: build.sh OUTPUT_DIRECTORY [PROFILE_DIRECTORY]}
+profile=${2:-}
 . "$here/pin.env"
 work=$(mktemp -d)
 trap 'hdiutil detach -quiet "$work/dmg" 2>/dev/null || true; rm -rf "$work"' EXIT
@@ -29,5 +31,10 @@ app="$out/Aurora Installer.app"
 executable=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Contents/Info.plist")
 cp "$binary" "$app/Contents/MacOS/$executable"
 strip -x "$app/Contents/MacOS/$executable"
-codesign --force --sign - "$app/Contents/MacOS/$executable" 2>/dev/null || codesign --force --sign - "$app"
+if [[ -n $profile ]]; then
+  [[ -f $profile/catalog.json.sig && $(basename "$profile") == nura-gnome ]] || { echo "not the NURA profile: $profile" >&2; exit 1; }
+  ditto "$profile" "$app/Contents/Resources/Release/Profiles/nura-gnome"
+fi
+# Seals the program and the resources again. The helper inside keeps Aurora's signature.
+codesign --force --sign - "$app"
 echo "built $app ($executable, Aurora $AURORA_TAG)"
