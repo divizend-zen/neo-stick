@@ -193,7 +193,9 @@ class Machine:
         devices = ['-m', '6144', '-smp', '8', '-cpu', 'max', '-accel', 'tcg,thread=multi',
                    '-drive', f"if=none,id=os,format=raw,cache=writeback,file={info['disk']}",
                    '-device', 'nvme,serial=neo,drive=os,logical_block_size=4096,physical_block_size=4096',
-                   '-device', 'virtio-gpu-pci,xres=1280,yres=800', '-device', 'virtio-keyboard-pci',
+                   '-device', 'virtio-gpu-pci,xres=1280,yres=800',
+                   # USB: the initrd, which asks for the disk password, has no driver for a virtio keyboard.
+                   '-device', 'qemu-xhci', '-device', 'usb-kbd',
                    '-device', 'virtio-rng-pci', '-nic', 'none', '-display', 'none', '-monitor', 'none']
         code, variables = next(pair for pair in FIRMWARE if pathlib.Path(pair[0]).exists())
         firmware = ['-drive', f'if=pflash,format=raw,readonly=on,file={code}',
