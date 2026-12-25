@@ -1,0 +1,11 @@
+USER_NAME={user}
+FULL_NAME={full_name}
+WIFI_NAME={wifi_name}
+WIFI_PASSWORD={wifi_password}
+WIFI_ASK={wifi_ask}
+LINUX_LANGUAGE={language:de-DE=de_DE|de-AT=de_AT|de-CH=de_CH|fr-FR=fr_FR|fr-LU=fr_LU|fr-CH=fr_CH|en-GB=en_GB|en-SG=en_SG|de*=de_DE|fr*=fr_FR|*=en_US}.UTF-8
+LINUX_KEYBOARD={keyboard:0407=de|0807=ch|100c=ch|040c=fr|0809=gb|0409=us|*=us}
+MAC_KEYBOARD={keyboard:0407=com.apple.keylayout.German|0807=com.apple.keylayout.SwissGerman|100c=com.apple.keylayout.SwissFrench|040c=com.apple.keylayout.French|0809=com.apple.keylayout.British|0409=com.apple.keylayout.US|*=com.apple.keylayout.US}
+MAC_KEYBOARD_ID={keyboard:0407=3|0807=19|100c=18|040c=1|0809=2|0409=0|*=0}
+MAC_KEYBOARD_NAME={keyboard:0407=German|0807=Swiss German|100c=Swiss French|040c=French|0809=British|0409=U.S.|*=U.S.}
+TIME_ZONE={time_zone:W. Europe Standard Time=Europe/Berlin|Romance Standard Time=Europe/Paris|Central Europe Standard Time=Europe/Budapest|GMT Standard Time=Europe/London|Singapore Standard Time=Asia/Singapore|Eastern Standard Time=America/New_York|Pacific Standard Time=America/Los_Angeles|*=Europe/Berlin}

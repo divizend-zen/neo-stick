@@ -71,6 +71,28 @@ class Recovery(unittest.TestCase):
             self.assertIn(message, text)
         self.prepared()
 
+    def wifi(self, settings, typed):
+        (self.stick / 'neo-stick/settings.txt').write_text(f'USER_NAME=anna\n{settings}LINUX_KEYBOARD=de\n')
+        text = self.start('Winter2026\nWinter2026\n' + typed)
+        self.prepared()
+        self.assertNotIn('funk', (self.stick / 'neo-stick-log.txt').read_text())
+        lines = (self.data / 'private/var/neo-stick/settings.txt').read_text().splitlines()
+        return text, dict(line.split('=', 1) for line in lines)
+
+    def test_the_wifi_password_is_asked_when_windows_kept_it(self):
+        text, there = self.wifi('WIFI_NAME=Test WLAN\nWIFI_PASSWORD=\nWIFI_ASK=yes\n', 'funk\nfunk zwei&"\\n\nn\nfunk & "drei" \\1\n\n')
+        self.assertIn('8 to 63 characters', text)
+        self.assertEqual(there, dict(USER_NAME='anna', LINUX_KEYBOARD='de', WIFI_NAME='Test WLAN', WIFI_PASSWORD='funk & "drei" \\1'))
+
+    def test_the_wifi_is_asked_when_there_was_none(self):
+        _, there = self.wifi('WIFI_NAME=\nWIFI_PASSWORD=\nWIFI_ASK=yes\n', '\nCafé = 1\n\n\n')
+        self.assertEqual((there['WIFI_NAME'], there['WIFI_PASSWORD']), ('Café = 1', ''))
+
+    def test_a_known_wifi_is_not_asked(self):
+        text, there = self.wifi('WIFI_NAME=Test WLAN\nWIFI_PASSWORD=funkfunk\nWIFI_ASK=no\n', '')
+        self.assertNotIn('Wi-Fi password', text)
+        self.assertEqual(there['WIFI_PASSWORD'], 'funkfunk')
+
     def test_somebody_uses_the_mac(self):
         (self.data / 'private/var/db/dslocal/nodes/Default/users/julia.plist').write_text('')
         self.refused('already been set up')

@@ -3,7 +3,7 @@
 A USB stick that sets up a brand-new 13" MacBook Neo with macOS and [NURA](https://nura.eco/), a Linux system. Its owner chooses one password and holds the power button twice. There is no setup to go through.
 
 - For the person with the new Mac: [docs/sheet.html](docs/sheet.html), one page.
-- For the person who makes the stick: unpack the ZIP that `package.sh` builds on a Windows computer and double-click "Prepare the stick".
+- For the person who makes the stick: [inputmeter](https://gitlab.int.divizend.com/divizend/misc/inputmeter)'s mod [neo-stick](https://gitlab.int.divizend.com/divizend/misc/mods/-/tree/main/mods/neo-stick) writes it on a Windows computer with one command, `neo`. `package.sh` builds what the mod puts on the stick.
 
 ## How it works
 
@@ -23,6 +23,10 @@ NURA's own Mac package is for the M-series and uses the Asahi kernel, which does
 
 One thing stays with a person, because Apple requires it: holding the power button and entering the password before another system may start.
 
+## What the stick knows
+
+The mod fills `stick/neo-stick/settings.txt.fill` with what Windows knows: the person's name, language, keyboard, time zone and Wi-Fi. The tables in that file say what macOS and Linux call them. Windows gives the Wi-Fi password only to some programs. If it keeps it (`WIFI_ASK=yes`), `recovery.sh` asks for it once.
+
 ## Secrets
 
 The stick holds the Wi-Fi password in `settings.txt`. The Mac's password is never on the stick. It is on the Mac, readable only by root, until the setup ends, whichever way it ends.
@@ -32,7 +36,6 @@ The stick holds the Wi-Fi password in `settings.txt`. The Mac's password is neve
 | Job | What it does |
 | --- | --- |
 | `scripts` | Runs the macOS scripts with macOS's bash 3.2 on a simulated Mac, and cuts the power at every single command. |
-| `windows` | Runs the Windows program with stand-ins for disks and Wi-Fi, and checks that it needs nothing newer than PowerShell 5.1. |
 | `nura` | Builds and packs NURA, then starts that package in an emulator, prepared by the stick's own script: no questions, sign-in, disk password, second start. |
 
 No machine of ours can test Apple's part: the startup screen, Apple's setup, and the approval of Linux. That needs a MacBook Neo.
