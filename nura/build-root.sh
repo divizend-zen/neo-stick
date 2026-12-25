@@ -43,28 +43,31 @@ tool=$(curl -fsSL "$index/$(uname -m)/" | grep -o 'apk-tools-static-[0-9][^"<>]*
 curl -fsSL "$index/$(uname -m)/$tool" | tar -xz -C "$work/apk" sbin/apk.static 2>/dev/null
 apk() { "$work/apk/sbin/apk.static" --arch aarch64 --root "$root" --no-interactive "$@"; }
 packages=$(sed 's/#.*//' "$here/packages")
-apk --initdb add
-# Unpack everything first; the packages' own scripts need the finished system.
-# shellcheck disable=SC2086
-apk add --no-scripts $packages | tail -3
-
-say "run the packages' scripts"
+# Just enough to run NURA's own package manager in there. It installs the rest,
+# so that every package's scripts run as on any NURA system.
+apk --initdb add --no-scripts alpine-baselayout alpine-keys busybox apk-tools musl ca-certificates-bundle | tail -1
 emulator=$(command -v qemu-aarch64-static || command -v qemu-aarch64)
-inside() { proot -0 -q "$emulator" -r "$root" -b /dev -b /proc -b /etc/resolv.conf -w / /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root SYSTEMD_OFFLINE=1 "$@"; }
+inside() { proot -0 -q "$emulator" -r "$root" -b /dev -b /proc -b /etc/resolv.conf -w / /usr/bin/env -i PATH=/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME=/root SYSTEMD_OFFLINE=1 "$@"; }
 # proot's shortcut through seccomp doesn't survive every container's own filter.
 export PROOT_NO_SECCOMP=1
-inside /bin/busybox uname -m
-inside /bin/busybox --install -s || true
-inside /sbin/apk fix --reinstall --no-interactive 2>&1 | tail -40
+# /usr/bin/env is one of the links that busybox makes for itself.
+proot -0 -q "$emulator" -r "$root" -b /dev -b /proc -w / /bin/busybox --install -s
+inside uname -m
+inside apk fix --reinstall --no-interactive 2>&1 | grep -E 'ERROR|WARNING|OK:' || true
+# shellcheck disable=SC2086
+inside apk add --no-interactive $packages > "$work/apk.log" 2>&1 || true
+grep -n -B2 -A2 -E 'ERROR|WARNING' "$work/apk.log" || true
+tail -n 1 "$work/apk.log"
+for package in postmarketos-ui-gnome postmarketos-base-systemd; do inside apk info -e "$package"; done
+# NURA keeps all programs in /usr/bin. Its base package does this on every upgrade.
+inside merge-usr --bins
+for folder in bin sbin lib usr/sbin; do [[ -L $root/$folder ]] || { echo "/$folder is not merged"; exit 1; }; done
 
 say "Aurora's kernel and first-start layer"
 fedora=$work/fedora/root
-# Alpine keeps /lib apart from /usr/lib. The kernel looks in /lib.
-install -d "$root/lib/modules" "$root/lib/firmware"
-cp -a "$fedora/usr/lib/modules/$kernel" "$root/lib/modules/"
-cp -an "$fedora/usr/lib/firmware/." "$root/lib/firmware/"
-[[ -e $root/usr/lib/modules ]] || ln -s ../../lib/modules "$root/usr/lib/modules"
-[[ -e $root/usr/lib/firmware ]] || ln -s ../../lib/firmware "$root/usr/lib/firmware"
+install -d "$root/usr/lib/modules" "$root/usr/lib/firmware"
+cp -a "$fedora/usr/lib/modules/$kernel" "$root/usr/lib/modules/"
+cp -an "$fedora/usr/lib/firmware/." "$root/usr/lib/firmware/"
 git init -q "$work/platform"
 git -C "$work/platform" fetch -q --depth 1 https://github.com/aurora-silicon/aurora-platform.git "$platform_commit"
 git -C "$work/platform" checkout -q FETCH_HEAD
@@ -86,10 +89,8 @@ cat "$root/etc/fstab" "$root/etc/aurora/image-layout"
 
 say "services"
 # Alpine starts with busybox. This system starts with systemd.
-manager=
-for file in usr/lib/systemd/systemd lib/systemd/systemd; do [[ -n $manager || ! -x $root/$file ]] || manager=$file; done
-[[ -n $manager ]] || { echo "systemd is missing"; exit 1; }
-ln -sf "/$manager" "$root/sbin/init"
+[[ -x $root/usr/lib/systemd/systemd ]] || { echo "systemd is missing"; exit 1; }
+ln -sf ../lib/systemd/systemd "$root/usr/bin/init"
 printf 'neo\n' > "$root/etc/hostname"
 : > "$root/etc/machine-id"
 inside passwd -l root || true
