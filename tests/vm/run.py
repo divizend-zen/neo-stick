@@ -239,7 +239,25 @@ class Machine:
             last = next((line for line in reversed(self.lines) if line), 'nothing yet')
             say(f'  ... {len(self.lines)} serial lines, last: {last[:160]}')
 
-    def wait(self, pattern, minutes, what):
+    def pause(self, seconds):
+        """Let time pass, but keep reading: a full pipe would stop the machine."""
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            self.poll()
+
+    def wait_for_picture(self, minutes):
+        """Wait until the screen shows more than one flat colour (such a picture is a tiny file)."""
+        path, end = self.work / 'now.png', time.monotonic() + minutes * 60
+        while time.monotonic() < end:
+            self.key('shift')  # wakes a dark screen
+            self.pause(5)
+            path.unlink(missing_ok=True)
+            self.qmp('screendump', filename=str(path), format='png')
+            if path.exists() and path.stat().st_size > 6000:
+                return
+            self.pause(10)
+
+    def wait(self, pattern, minutes, what, required=True):
         """Wait for a line. Lines that came earlier count too."""
         expression, deadline, seen = re.compile(pattern), time.monotonic() + minutes * 60, 0
         while True:
@@ -253,6 +271,8 @@ class Machine:
             if self.process.poll() is not None:
                 self.give_up(f'the machine switched off while waiting for: {what}')
             if time.monotonic() > deadline:
+                if not required:
+                    return None
                 self.give_up(f'{what} did not happen within {minutes} minutes')
             self.poll()
 
@@ -290,13 +310,20 @@ def check(name, got, want):
     return good
 
 
-def sign_in(machine):
-    time.sleep(45)  # The greeter still has to draw itself.
-    machine.screenshot('greeter')
-    machine.key('ret')  # Choose the only account shown.
-    time.sleep(15)
-    machine.screenshot('password')
-    machine.type(PASSWORD)
+def sign_in(machine, what):
+    # The emulator needs minutes to draw the greeter. Keys sent before are lost, as on a real computer.
+    for _ in range(8):
+        machine.wait_for_picture(10)
+        machine.key('esc')
+        machine.pause(5)
+        machine.key('ret')  # Choose the only account shown.
+        machine.pause(25)
+        machine.screenshot('password')
+        machine.type(PASSWORD)
+        if machine.wait('NEO-REPORT desktop', 5, what, required=False):
+            return
+        machine.screenshot('no-desktop-yet')
+    machine.give_up(f'not true: {what}')
 
 
 def first_start(work, info, cut):
@@ -322,9 +349,8 @@ def first_start(work, info, cut):
         check('home folder', facts.get('home', ''), lambda home: home.startswith('anna 700')),
         check('failed services', facts.get('failed', '?').split(), lambda units: not [u for u in units if 'neo' in u]),
     ]
-    sign_in(machine)
-    machine.wait('NEO-REPORT desktop', 30, 'the password opens the desktop')
-    time.sleep(60)
+    sign_in(machine, 'the password opens the desktop')
+    machine.pause(60)
     machine.screenshot('desktop')
     machine.wait('NEO-REPORT rekeyed', 60, 'the disk now has the same password')
     good.append(check('switched off cleanly', machine.wait_off(20), True))
@@ -367,15 +393,14 @@ def second_start(work, info):
         run('mcopy', '-o', '-i', where, config, f'::/{name}')
     machine = Machine(work, info, 'second')
     machine.wait(r'aurora-initrd-root|Prepare and unlock the Aurora root', 30, 'the start reached the disk password')
-    time.sleep(60)
+    machine.pause(60)
     machine.screenshot('disk-password')
     machine.type(PASSWORD)
     machine.wait('NEO-REPORT greeter', 60, 'the password unlocks the disk')
     facts_line = machine.wait('NEO-REPORT mode', 10, 'facts')
     say(facts_line)
-    sign_in(machine)
-    machine.wait('NEO-REPORT desktop', 30, 'the password opens the desktop again')
-    time.sleep(30)
+    sign_in(machine, 'the password opens the desktop again')
+    machine.pause(20)
     machine.screenshot('desktop')
     return [check('switched off cleanly', machine.wait_off(20), True)]
 
