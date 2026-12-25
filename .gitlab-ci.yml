@@ -44,7 +44,8 @@ windows:
     - pwsh -NoProfile -File tests/windows/syntax.ps1
 
 # NURA for the MacBook Neo: built from its own packages, packed for the installer, and exactly
-# that package starts in an emulator. With RELEASE=1 the tested package is kept.
+# that package starts in an emulator. With RELEASE=1 the tested package is kept. With
+# CUT=<text> the power fails when that text appears in the first start.
 nura:
   stage: test
   tags: ["${RUNNER_TAG}"]
@@ -66,7 +67,7 @@ nura:
     - bash nura/build-root.sh vm/root.img vm/nura.img vm/work 2>&1 | tee vm/nura.log
     - python3 -u nura/payload.py vm/image.zip vm/installer-data-fedora-gnome.json vm/nura.img "$DOWNLOADS" vm/release
     - rm -rf vm/root.img vm/nura.img vm/work vm/image.zip; ls -l vm/release
-    - python3 -u tests/vm/run.py vm --package vm/release
+    - python3 -u tests/vm/run.py vm --package vm/release ${CUT:+--cut "$CUT"}
     - |
       if [ -n "$RELEASE" ]; then
         tar -C vm/release -cf - Profiles | gzip -n > vm/release/profiles.tar.gz
