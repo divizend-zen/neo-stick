@@ -16,6 +16,7 @@ if ! getent passwd "$name" >/dev/null; then
     --password "$(setting PASSWORD_HASH)" "$name"
 fi
 home=$root$(getent passwd "$name" | cut -d: -f6)
+chmod 0700 "$home"  # NURA makes it readable for everyone, Fedora doesn't.
 install -d -m 0700 -o "$name" -g "$name" "$home/.config"
 # GNOME's welcome screens ask what is already answered here.
 printf 'yes\n' > "$home/.config/gnome-initial-setup-done"
