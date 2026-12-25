@@ -55,6 +55,7 @@ class Mac:
             if not self.job.exists():
                 break
             (self.state / 'event').unlink(missing_ok=True)
+            shutil.rmtree(self.state / 'counting', ignore_errors=True)  # held by a command the power cut killed
             with open(self.log, 'a') as log:
                 subprocess.run(['bash', str(self.home / 'first-boot.sh')], stdout=log, stderr=log, stdin=subprocess.DEVNULL,
                                start_new_session=True, timeout=60, env=dict(
@@ -150,18 +151,22 @@ class FirstBoot(unittest.TestCase):
 
         def cut(number):
             mac = Mac(no_charger='').run(cut_at=number)
-            result = mac.outcome(), mac.log.read_text(), mac.read('history').splitlines()[number - 1]
+            result = mac.outcome(), mac.log.read_text(), mac.read('history').splitlines()[:number]
             mac.close()
             return number, *result
         allowed, seen = {'both systems', 'macOS only, told why'}, {}
         with concurrent.futures.ThreadPoolExecutor(8) as pool:
-            for number, outcome, log, command in pool.map(cut, range(1, calls + 1)):
-                with self.subTest(cut_at=number, command=command):
+            for number, outcome, log, before in pool.map(cut, range(1, calls + 1)):
+                with self.subTest(cut_at=number, command=before[-1]):
+                    self.assertEqual(len(before), number, 'the power was never cut')
                     self.assertIn(outcome, allowed, log)
+                    if outcome != 'both systems':  # Only a cut while Linux is being written may end without Linux.
+                        names = [line.split()[0] for line in before]
+                        self.assertIn('aurora', names)
+                        self.assertNotIn('preset', names)
                 seen[outcome] = seen.get(outcome, 0) + 1
         print(f'\n{calls} power cuts: {seen}')
-        # Only a cut while Linux is being written may end without Linux.
-        self.assertLessEqual(seen.get('macOS only, told why', 0), 6)
+        self.assertGreater(seen['both systems'], seen.get('macOS only, told why', 0))
 
 
 if __name__ == '__main__':

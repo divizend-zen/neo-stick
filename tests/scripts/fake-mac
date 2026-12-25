@@ -2,8 +2,11 @@
 # Stands in for macOS's commands. $MAC is a folder with the simulated Mac's
 # state. Every call is a point where the power can go off (CUT_AT=n).
 name=${0##*/}
+# One at a time: first-boot.sh runs some commands side by side, and none may be miscounted.
+until mkdir "$MAC/counting" 2>/dev/null; do sleep 0.01; done
 n=$(($(cat "$MAC/calls" 2>/dev/null || echo 0) + 1)); echo "$n" > "$MAC/calls"
 printf '%s %s\n' "$name" "$*" >> "$MAC/history"
+rmdir "$MAC/counting"
 die() { echo "$1" > "$MAC/event"; kill -9 0; }
 [ "$n" != "${CUT_AT:-0}" ] || die cut
 have() { [ -e "$MAC/$1" ]; }
