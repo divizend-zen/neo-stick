@@ -150,7 +150,7 @@ update_macos() {
 install_linux() {
   local app executable line status
   wait_for_charger
-  banner "Linux is being installed. Please leave the Mac alone."
+  banner "NURA is being installed. Please leave the Mac alone."
   mkdir -p "$here/app" && tar -xf "$here/aurora.tar" -C "$here/app" || stop "The Linux installer is damaged."
   app=$here/app/Aurora\ Installer.app
   executable="$app/Contents/MacOS/$(defaults read "$app/Contents/Info" CFBundleExecutable)"
@@ -159,15 +159,15 @@ install_linux() {
       --keyboard "$(setting MAC_KEYBOARD)" 2>&1; echo $? > "$here/linux-status"; } |
     while IFS= read -r line; do
       case $line in
-        "PERCENT "*0) banner "Linux is being downloaded: ${line#PERCENT }%. Please leave the Mac alone." ;;
+        "PERCENT "*0) banner "NURA is being downloaded: ${line#PERCENT }%. Please leave the Mac alone." ;;
         "PERCENT "*) ;;
         # Only from here on does the disk change; before that, a new try is safe.
-        "STEP install") go linux-running; banner "Linux is being installed. Please leave the Mac alone and the lid open." ;;
+        "STEP install") go linux-running; banner "NURA is being installed. Please leave the Mac alone and the lid open." ;;
         *) log "aurora: $line" ;;
       esac
     done
   status=$(cat "$here/linux-status")
-  [ "$status" = 0 ] || stop "Linux could not be installed."
+  [ "$status" = 0 ] || stop "NURA could not be installed."
 }
 
 main() {

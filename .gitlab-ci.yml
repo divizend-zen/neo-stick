@@ -63,8 +63,7 @@ nura:
       cryptsetup-bin qemu-system-arm qemu-system-gui qemu-efi-aarch64 ipxe-qemu > /dev/null 2>&1
   script:
     - python3 -u tests/vm/run.py vm --only-download
-    - bash nura/build-root.sh vm/root.img vm/nura.img vm/work > vm/nura.log 2>&1 || { tail -n 60 vm/nura.log; exit 1; }
-    - tail -n 40 vm/nura.log
+    - bash nura/build-root.sh vm/root.img vm/nura.img vm/work 2>&1 | tee vm/nura.log
     - python3 -u nura/payload.py vm/image.zip vm/installer-data-fedora-gnome.json vm/nura.img "$DOWNLOADS" vm/release
     - rm -rf vm/root.img vm/nura.img vm/work vm/image.zip; ls -l vm/release
     - python3 -u tests/vm/run.py vm --package vm/release
