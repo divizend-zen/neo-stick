@@ -37,8 +37,8 @@ def shipped(image):
     """The settings inside the compressed initrd."""
     archive = image
     if image[:4] == b'\x28\xb5\x2f\xfd':
-        from compression import zstd  # Python 3.14, which NURA has
-        archive = zstd.ZstdDecompressor().decompress(image)
+        # NURA builds Python without its zstd module.
+        archive = subprocess.run(['zstd', '-dcq'], input=image, capture_output=True, check=True).stdout
     place = archive.find(NAME.encode() + b'\0')
     if place < 110 or archive[place - 110:place - 104] != b'070701':
         return None

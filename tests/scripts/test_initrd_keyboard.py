@@ -48,6 +48,11 @@ class InitrdKeyboard(unittest.TestCase):
         subprocess.run(['cpio', '-i', '-d', '--quiet'], input=added, cwd=out, check=True)
         self.assertEqual((out / 'etc/vconsole.conf').read_text(), self.config.read_text())
 
+    def test_a_compressed_initrd_as_aurora_ships_it(self):
+        self.base = subprocess.run(['zstd', '-cq'], input=self.base, capture_output=True, check=True).stdout
+        self.image.write_bytes(self.base)
+        self.test_reads_adds_and_replaces()
+
     def test_refuses_everything_else(self):
         for words in (('--kver', '7'), (), ('--force',)):
             self.assertNotEqual(self.run_tool('dracut', *words).returncode, 0)

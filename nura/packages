@@ -19,6 +19,7 @@ kmod
 jq
 plymouth
 zenity
+zstd
 # Wi-Fi and languages
 networkmanager
 networkmanager-wifi

@@ -23,7 +23,7 @@ scripts:
   image: fedora:45
   interruptible: true
   before_script:
-    - dnf -q -y install python3 ShellCheck gcc make bison diffutils findutils tar gzip procps-ng openssl cpio > /dev/null
+    - dnf -q -y install python3 ShellCheck gcc make bison diffutils findutils tar gzip procps-ng openssl cpio zstd > /dev/null
     - sh tests/scripts/old-bash.sh /opt/bash32
     - export PATH=/opt/bash32:$PATH
   script:
