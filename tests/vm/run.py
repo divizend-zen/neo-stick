@@ -49,8 +49,29 @@ def download(work):
                     out.write(block)
             if digest.hexdigest() != want:
                 sys.exit(f'part {number} of the image has the wrong checksum')
+    metadata = work / 'installer-data-fedora-gnome.json'
+    metadata.write_bytes(urllib.request.urlopen(f"{env['IMAGE_URL']}/{metadata.name}", timeout=60).read())
     say('image downloaded, checksums match')
-    return archive
+    return archive, metadata
+
+
+def shipped_package(work, folder):
+    """The package nura/payload.py made, checked against the catalog that is sealed into the installer."""
+    catalog, = folder.glob('Profiles/*/catalog.json')
+    model, = json.loads(catalog.read_text())['models']
+    digest, archive = hashlib.sha256(), work / 'image.zip'
+    with open(archive, 'wb') as out:
+        for part in model['payloadArtifact']['parts']:
+            with open(folder / part['fileName'], 'rb') as source:
+                while block := source.read(8 << 20):
+                    digest.update(block)
+                    out.write(block)
+    metadata = folder / model['metadataArtifact']['fileName']
+    if 'sha256:' + digest.hexdigest() != model['payloadDigest'] or \
+            'sha256:' + hashlib.sha256(metadata.read_bytes()).hexdigest() != model['metadataDigest']:
+        sys.exit('the package is not the one in its catalog')
+    say(f"package matches its catalog: {model['installationProfile']}, {archive.stat().st_size} bytes")
+    return archive, metadata
 
 
 def copy_sparse(source, target, offset):
@@ -62,7 +83,7 @@ def copy_sparse(source, target, offset):
         position += len(block)
 
 
-def build_disk(work, archive, root=None):
+def build_disk(work, archive, metadata):
     package = zipfile.ZipFile(archive)
     sizes = {i.filename: i.file_size for i in package.infolist()}
     esp = work / 'esp'
@@ -71,9 +92,7 @@ def build_disk(work, archive, root=None):
             package.extract(name, work)
     ids = dict(boot=str(uuid.uuid4()), root=str(uuid.uuid4()), esp_part=str(uuid.uuid4()),
                boot_part=str(uuid.uuid4()), root_part=str(uuid.uuid4()), serial='1A2B-3C4D')
-    metadata = json.loads(urllib.request.urlopen(
-        re.search(r'^IMAGE_URL=(.*)$', (HERE / 'image.env').read_text(), re.M).group(1)
-        + '/installer-data-fedora-gnome.json', timeout=60).read())['os_list'][0]
+    metadata = json.loads(metadata.read_text())['os_list'][0]
     image = metadata['aurora_install_ids']
     # What the installer writes to the start partition (install-ids-v1, install.conf).
     (esp / 'aurora').mkdir(exist_ok=True)
@@ -95,7 +114,7 @@ def build_disk(work, archive, root=None):
     add_reporter(work, esp / 'neo-stick/owner.img')
 
     esp_bytes, boot_bytes = 524288000, sizes['boot.img']
-    root_bytes = (root.stat().st_size if root else sizes['root.img']) + (1 << 30)
+    root_bytes = sizes['root.img'] + (1 << 30)
     starts = [256, 256 + esp_bytes // SECTOR, 256 + (esp_bytes + boot_bytes) // SECTOR]
     lengths = [n // SECTOR for n in (esp_bytes, boot_bytes, root_bytes)]
     disk = work / 'disk.raw'
@@ -113,7 +132,7 @@ def build_disk(work, archive, root=None):
         with open(fat, 'rb') as source:
             copy_sparse(source, target, starts[0] * SECTOR)
         for name, start in (('boot.img', starts[1]), ('root.img', starts[2])):
-            with open(root, 'rb') if root and name == 'root.img' else package.open(name) as source:
+            with package.open(name) as source:
                 copy_sparse(source, target, start * SECTOR)
     archive.unlink()
     say('disk ready')
@@ -409,19 +428,19 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('work', type=pathlib.Path)
     parser.add_argument('--cut')
-    parser.add_argument('--root', type=pathlib.Path, help='a root file system to use instead of the one in the image')
-    parser.add_argument('--only-download', action='store_true', help='unpack root.img into WORK_DIR and stop')
+    parser.add_argument('--package', type=pathlib.Path, help="the folder nura/payload.py made, instead of Aurora's image")
+    parser.add_argument('--only-download', action='store_true', help='leave image.zip and root.img in WORK_DIR and stop')
     options = parser.parse_args()
     options.work = options.work.resolve()
     options.work.mkdir(parents=True, exist_ok=True)
     if options.only_download:
-        archive = download(options.work)
+        archive, _ = download(options.work)
         with zipfile.ZipFile(archive).open('root.img') as source, open(options.work / 'root.img', 'wb') as target:
             copy_sparse(source, target, 0)
             target.truncate(zipfile.ZipFile(archive).getinfo('root.img').file_size)
-        archive.unlink()
         return 0
-    info = build_disk(options.work, download(options.work), options.root)
+    source = shipped_package(options.work, options.package) if options.package else download(options.work)
+    info = build_disk(options.work, *source)
     good = first_start(options.work, info, options.cut) + second_start(options.work, info)
     say('PASSED' if all(good) else 'FAILED')
     return 0 if all(good) else 1

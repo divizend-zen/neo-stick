@@ -97,7 +97,8 @@ inside systemd-sysusers
 # NURA's own choice of services first, then what this Mac needs.
 inside systemctl preset-all --preset-mode=enable-only 2>&1 | tail -3
 inside systemctl set-default graphical.target
-inside systemctl enable gdm.service NetworkManager.service aurora-firstboot.service aurora-gpu-ready.service
+inside systemctl enable gdm.service NetworkManager.service aurora-firstboot.service aurora-gpu-ready.service \
+  aurora-recovery-key.service aurora-recovery-key-done.path
 inside systemctl mask systemd-firstboot.service
 # NURA opens SSH with a password, for phones without a keyboard. A laptop doesn't need that.
 inside systemctl disable sshd.service || true
