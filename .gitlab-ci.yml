@@ -20,10 +20,11 @@ workflow:
 scripts:
   stage: test
   tags: ["${RUNNER_TAG}"]
-  image: fedora:45
+  image: debian:testing
   interruptible: true
   before_script:
-    - dnf -q -y install python3 ShellCheck gcc make bison diffutils findutils tar gzip procps-ng openssl cpio zstd > /dev/null
+    - apt-get -qq update && apt-get -qq -y install --no-install-recommends python3 shellcheck gcc libc6-dev make bison
+      curl ca-certificates diffutils findutils tar gzip procps openssl cpio zstd > /dev/null 2>&1
     - sh tests/scripts/old-bash.sh /opt/bash32
     - export PATH=/opt/bash32:$PATH
   script:

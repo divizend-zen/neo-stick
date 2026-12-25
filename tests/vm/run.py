@@ -371,7 +371,7 @@ def first_start(work, info, cut):
         check('failed services', facts.get('failed', '?').split(), lambda units: not [u for u in units if 'neo' in u]),
     ]
     sign_in(machine, 'the password opens the desktop')
-    machine.pause(60)
+    machine.pause(100)
     machine.screenshot('desktop')
     machine.wait('NEO-REPORT rekeyed', 60, 'the disk now has the same password')
     good.append(check('switched off cleanly', machine.wait_off(20), True))
@@ -421,7 +421,7 @@ def second_start(work, info):
     facts_line = machine.wait('NEO-REPORT mode', 10, 'facts')
     say(facts_line)
     sign_in(machine, 'the password opens the desktop again')
-    machine.pause(20)
+    machine.pause(100)
     machine.screenshot('desktop')
     return [check('switched off cleanly', machine.wait_off(20), True)]
 
