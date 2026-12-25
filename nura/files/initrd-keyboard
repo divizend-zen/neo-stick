@@ -35,8 +35,10 @@ def split(image):
 
 def shipped(image):
     """The settings inside the compressed initrd."""
-    from compression import zstd
-    archive = zstd.ZstdDecompressor().decompress(image) if image[:4] == b'\x28\xb5\x2f\xfd' else image
+    archive = image
+    if image[:4] == b'\x28\xb5\x2f\xfd':
+        from compression import zstd  # Python 3.14, which NURA has
+        archive = zstd.ZstdDecompressor().decompress(image)
     place = archive.find(NAME.encode() + b'\0')
     if place < 110 or archive[place - 110:place - 104] != b'070701':
         return None
