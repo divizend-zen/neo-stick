@@ -10,7 +10,8 @@
 # The result is a drop-in root.img: same file system ID, same "root" volume.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-source=$1 output=$2 work=$3
+mkdir -p "$3"
+source=$(realpath "$1") output=$(realpath -m "$2") work=$(realpath "$3")
 release=v26.12 alpine=v3.25
 platform_commit=bdbae12d9a8d023a279682876e98b0ac82899832
 root=$work/nura/root
@@ -71,6 +72,7 @@ make -s -C "$work/platform" install-common DESTDIR="$root" PREFIX=/usr
 install -d "$root/etc/aurora" "$root/boot/efi"
 cp -a "$fedora/etc/aurora/image-layout" "$fedora/etc/aurora/channel" "$root/etc/aurora/"
 cp "$fedora/etc/fstab" "$root/etc/fstab"
+[[ -x $root/usr/lib/aurora/aurora-firstboot || -n $(find "$root/usr" -name 'aurora-firstboot*' -print -quit) ]] || { echo "aurora-platform was not installed"; exit 1; }
 printf 'aurora-btrfs-v1\n' > "$root/usr/lib/aurora/image-format"
 install -d -m 0700 "$root/var/lib/aurora/firstboot"
 : > "$root/var/lib/aurora/firstboot/pending"
