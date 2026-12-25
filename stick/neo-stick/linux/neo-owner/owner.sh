@@ -22,7 +22,8 @@ printf 'yes\n' > "$home/.config/gnome-initial-setup-done"
 chown "$name:$name" "$home/.config/gnome-initial-setup-done"
 
 language=$(setting LINUX_LANGUAGE)
-if [[ -n $language ]] && locale -a 2>/dev/null | tr -d - | grep -qix "${language//-/}"; then
+# Fedora lists de_DE.utf8, NURA de_DE. Both know the language by the same first part.
+if [[ $language =~ ^[a-z]{2}_[A-Z]{2}\.UTF-8$ ]] && locale -a 2>/dev/null | cut -d. -f1 | grep -qx "${language%%.*}"; then
   printf 'LANG=%s\n' "$language" > "$root/etc/locale.conf"
 fi
 keyboard=$(setting LINUX_KEYBOARD)

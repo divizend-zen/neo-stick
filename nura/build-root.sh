@@ -87,6 +87,9 @@ ln -sf "/$manager" "$root/sbin/init"
 printf 'neo\n' > "$root/etc/hostname"
 : > "$root/etc/machine-id"
 inside passwd -l root || true
+inside systemd-sysusers
+# NURA's own choice of services first, then what this Mac needs.
+inside systemctl preset-all --preset-mode=enable-only 2>&1 | tail -3
 inside systemctl set-default graphical.target
 inside systemctl enable gdm.service NetworkManager.service aurora-firstboot.service aurora-gpu-ready.service
 inside systemctl mask systemd-firstboot.service
@@ -94,7 +97,7 @@ inside systemctl mask systemd-firstboot.service
 inside systemctl disable sshd.service || true
 inside systemctl list-unit-files --state=enabled --no-legend --no-pager
 find "$root/usr/lib/pam.d" "$root/etc/pam.d" "$root/usr/share/pam.d" -name '*gdm*' 2>/dev/null || true
-inside /bin/sh -c 'command -v unix_chkpwd logger useradd localectl; ls -la /sbin/unix_chkpwd /lib/security/pam_exec.so /usr/lib/security/pam_exec.so; getent passwd | tail -5; locale -a | head -20' || true
+inside /bin/sh -c 'command -v unix_chkpwd logger useradd localectl; ls -la /sbin/unix_chkpwd /lib/security/pam_exec.so /usr/lib/security/pam_exec.so; getent passwd | grep -E "gdm|messagebus|dbus|polkit"; locale -a | grep de_; ls -la /etc/localtime /usr/share/zoneinfo/Europe/Berlin' || true
 "$work/apk/sbin/apk.static" --arch aarch64 --root "$root" search dracut mkinitcpio | head || true
 
 say "pack"
