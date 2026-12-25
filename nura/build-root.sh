@@ -50,7 +50,7 @@ apk add --no-scripts $packages | tail -3
 
 say "run the packages' scripts"
 emulator=$(command -v qemu-aarch64-static || command -v qemu-aarch64)
-inside() { proot -0 -q "$emulator" -r "$root" -b /dev -b /proc -b /etc/resolv.conf -w / /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root "$@"; }
+inside() { proot -0 -q "$emulator" -r "$root" -b /dev -b /proc -b /etc/resolv.conf -w / /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root SYSTEMD_OFFLINE=1 "$@"; }
 # proot's shortcut through seccomp doesn't survive every container's own filter.
 export PROOT_NO_SECCOMP=1
 inside /bin/busybox uname -m
@@ -80,14 +80,15 @@ cat "$root/etc/fstab" "$root/etc/aurora/image-layout"
 
 say "services"
 # Alpine starts with busybox. This system starts with systemd.
-manager=$(cd "$root" && ls -d usr/lib/systemd/systemd lib/systemd/systemd 2>/dev/null | head -n 1)
+manager=
+for file in usr/lib/systemd/systemd lib/systemd/systemd; do [[ -n $manager || ! -x $root/$file ]] || manager=$file; done
 [[ -n $manager ]] || { echo "systemd is missing"; exit 1; }
 ln -sf "/$manager" "$root/sbin/init"
 printf 'neo\n' > "$root/etc/hostname"
 : > "$root/etc/machine-id"
 inside passwd -l root || true
 inside systemctl set-default graphical.target
-inside systemctl enable gdm.service NetworkManager.service aurora-firstboot.service aurora-gpu-ready.service aurora-initrd-keymap.path
+inside systemctl enable gdm.service NetworkManager.service aurora-firstboot.service aurora-gpu-ready.service
 inside systemctl mask systemd-firstboot.service
 inside systemctl list-unit-files --state=enabled --no-legend --no-pager
 find "$root/usr/lib/pam.d" "$root/etc/pam.d" "$root/usr/share/pam.d" -name '*gdm*' 2>/dev/null || true
