@@ -1,0 +1,45 @@
+# The one part of the stick that only a Mac can build: the Aurora installer with the unattended mode (aurora/build.sh).
+# With a NURA release named in nura/release.env, its profile is sealed into the app, and the app is what goes on the stick.
+name: Mac
+on: push
+permissions:
+  contents: read
+jobs:
+  aurora:
+    name: Aurora without a window
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: NURA's profile
+        run: |
+          . nura/release.env
+          [[ -n $NURA_RELEASE ]] || { echo "no NURA release yet"; exit 0; }
+          curl -fsSL --retry 4 -o "$RUNNER_TEMP/profiles.tar.gz" \
+            "https://github.com/$GITHUB_REPOSITORY/releases/download/$NURA_RELEASE/profiles.tar.gz"
+          echo "$NURA_PROFILES_SHA256  $RUNNER_TEMP/profiles.tar.gz" | shasum -a 256 -c -
+          tar -xzf "$RUNNER_TEMP/profiles.tar.gz" -C "$RUNNER_TEMP"
+          echo "PROFILE=$RUNNER_TEMP/Profiles/nura-gnome" >> "$GITHUB_ENV"
+      - name: Build
+        run: |
+          sw_vers; xcrun swift --version
+          aurora/build.sh "$RUNNER_TEMP/out" ${PROFILE:+"$PROFILE"}
+      - name: It starts without a window and refuses a Mac it doesn't know
+        run: |
+          app="$RUNNER_TEMP/out/Aurora Installer.app"
+          codesign --verify --strict --verbose=2 "$app"
+          exe="$app/Contents/MacOS/$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Contents/Info.plist")"
+          status=0; "$exe" --unattended --check > check.log 2>&1 || status=$?
+          cat check.log; echo "status $status"
+          grep -q '^STEP inspect' check.log
+          [[ $status -eq 1 ]]
+          status=0; echo secret-pw | "$exe" --unattended --owner runner > user.log 2>&1 || status=$?
+          cat user.log; [[ $status -eq 1 ]]; grep -q 'has to run as root' user.log
+          ! grep -q secret-pw user.log
+      # An archive keeps the file permissions, which GitHub's own artifacts lose.
+      - name: Pack
+        run: tar -C "$RUNNER_TEMP/out" -cf "$RUNNER_TEMP/aurora-app.tar" "Aurora Installer.app"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aurora-app
+          path: ${{ runner.temp }}/aurora-app.tar
