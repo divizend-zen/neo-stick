@@ -6,10 +6,17 @@ permissions:
   contents: read
 jobs:
   aurora:
-    name: Aurora without a window
-    # Builds for the Neo's processor all the same. GitHub often has no Mac with such a processor free, and gives up after 15 minutes.
+    name: Aurora without a window (${{ matrix.arch }})
+    # GitHub often has no Mac with the Neo's kind of processor free, and gives up after 15 minutes. An Intel Mac builds for it all the
+    # same. It can't start that program, so it tries the one that is built for itself.
     runs-on: macos-26-intel
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [arm64, x86_64]
+    env:
+      ARCH: ${{ matrix.arch }}
     steps:
       - uses: actions/checkout@v4
       - name: NURA's profile
@@ -25,32 +32,31 @@ jobs:
         run: |
           sw_vers; xcrun swift --version
           aurora/build.sh "$RUNNER_TEMP/out" ${PROFILE:+"$PROFILE"}
+          codesign --verify --strict --verbose=2 "$RUNNER_TEMP/out/Aurora Installer.app"
+          lipo -archs "$RUNNER_TEMP/out/Aurora Installer.app/Contents/MacOS/"*
+      - name: It starts without a window and refuses a Mac it doesn't know
+        if: matrix.arch == 'x86_64'
+        run: aurora/try.sh "$RUNNER_TEMP/out/Aurora Installer.app"
       # An archive keeps the file permissions, which GitHub's own artifacts lose.
       - name: Pack
+        if: matrix.arch == 'arm64'
         run: tar -C "$RUNNER_TEMP/out" -cf "$RUNNER_TEMP/aurora-app.tar" "Aurora Installer.app"
       - uses: actions/upload-artifact@v4
+        if: matrix.arch == 'arm64'
         with:
           name: aurora-app
           path: ${{ runner.temp }}/aurora-app.tar
   start:
-    name: The same program on a Mac like the Neo
+    name: The finished program on a Mac like the Neo, if one is free
     needs: aurora
+    continue-on-error: true
     runs-on: macos-26
     timeout-minutes: 10
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: aurora-app
       - run: mkdir "$RUNNER_TEMP/out" && tar -xf aurora-app.tar -C "$RUNNER_TEMP/out"
       - name: It starts without a window and refuses a Mac it doesn't know
-        run: |
-          app="$RUNNER_TEMP/out/Aurora Installer.app"
-          codesign --verify --strict --verbose=2 "$app"
-          exe="$app/Contents/MacOS/$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Contents/Info.plist")"
-          status=0; "$exe" --unattended --check > check.log 2>&1 || status=$?
-          cat check.log; echo "status $status"
-          grep -q '^STEP inspect' check.log
-          [[ $status -eq 1 ]]
-          status=0; echo secret-pw | "$exe" --unattended --owner runner > user.log 2>&1 || status=$?
-          cat user.log; [[ $status -eq 1 ]]; grep -q 'has to run as root' user.log
-          ! grep -q secret-pw user.log
+        run: aurora/try.sh "$RUNNER_TEMP/out/Aurora Installer.app"

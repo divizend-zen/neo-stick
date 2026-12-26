@@ -7,6 +7,7 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd -P)
 out=${1:?usage: build.sh OUTPUT_DIRECTORY [PROFILE_DIRECTORY]}
 profile=${2:-}
+arch=${ARCH:-arm64}  # x86_64: the same program for an Intel Mac, to try it there
 . "$here/pin.env"
 work=$(mktemp -d)
 trap 'hdiutil detach -quiet "$work/dmg" 2>/dev/null || true; rm -rf "$work"' EXIT
@@ -18,8 +19,8 @@ git -C "$work/src" apply "$here/unattended.patch"
 if [[ -d $here/tests ]]; then cp "$here"/tests/*.swift "$work/src/macOS/Tests/AuroraAppleInstallerAppTests/"; fi
 cd "$work/src/macOS"
 [[ -z ${AURORA_TESTS:-} ]] || xcrun swift test --filter "$AURORA_TESTS"
-xcrun swift build -c release --arch arm64 --product AuroraAppleInstallerApp
-binary=$(xcrun swift build -c release --arch arm64 --show-bin-path)/AuroraAppleInstallerApp
+xcrun swift build -c release --arch "$arch" --product AuroraAppleInstallerApp
+binary=$(xcrun swift build -c release --arch "$arch" --show-bin-path)/AuroraAppleInstallerApp
 
 curl -fsSL --retry 4 -o "$work/app.dmg" "$base/releases/download/$AURORA_TAG/$AURORA_DMG"
 echo "$AURORA_DMG_SHA256  $work/app.dmg" | shasum -a 256 -c -
