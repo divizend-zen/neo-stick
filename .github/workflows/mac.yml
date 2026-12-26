@@ -3,6 +3,8 @@
 name: Mac
 on:
   push:
+    # Not for the tag of a release, which has the files of a build that already ran.
+    branches: ['**']
     paths-ignore: ['**/*.md', docs/**, tests/**, .gitlab-ci.yml]
 permissions:
   contents: read
