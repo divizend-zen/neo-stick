@@ -1,7 +1,9 @@
 # The one part of the stick that only a Mac can build: the Aurora installer with the unattended mode (aurora/build.sh).
 # With a NURA release named in nura/release.env, its profile is sealed into the app, and the app is what goes on the stick.
 name: Mac
-on: push
+on:
+  push:
+    paths-ignore: ['**/*.md', docs/**, tests/**, .gitlab-ci.yml]
 permissions:
   contents: read
 jobs:

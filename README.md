@@ -23,6 +23,12 @@ NURA's own Mac package is for the M-series and uses the Asahi kernel, which does
 
 One thing stays with a person, because Apple requires it: holding the power button and entering the password before another system may start.
 
+## A new version
+
+1. **The NURA image,** when something in `nura/` or its packages changed: start a pipeline with `RELEASE=1`. Its job `nura` keeps the image it tested, and `nura/release.sh PIPELINE_IID` publishes it on GitHub, where the Mac downloads it, and writes it into `nura/release.env`.
+2. **The installer:** push the commit to [GitHub](https://github.com/divizend-zen/neo-stick). The workflow `Mac` builds it with that image's profile inside.
+3. **The files for the stick:** `release.sh RUN` publishes them and prints the two lines for `mods/neo-stick/stick.env` in [divizend/misc/mods](https://gitlab.int.divizend.com/divizend/misc/mods). After the merge there, `neo` writes them.
+
 ## What the stick knows
 
 The mod fills `stick/neo-stick/settings.txt.fill` with what Windows knows: the person's name, language, keyboard, time zone and Wi-Fi. The tables in that file say what macOS and Linux call them. Windows gives the Wi-Fi password only to some programs. If it keeps it (`WIFI_ASK=yes`), `recovery.sh` asks for it once.
@@ -37,5 +43,6 @@ The stick holds the Wi-Fi password in `settings.txt`. The Mac's password is neve
 | --- | --- |
 | `scripts` | Runs the macOS scripts with macOS's bash 3.2 on a simulated Mac, and cuts the power at every single command. |
 | `nura` | Builds and packs NURA, then starts that package in an emulator, prepared by the stick's own script: no questions, sign-in, disk password, second start. |
+| [`Mac`](https://github.com/divizend-zen/neo-stick/actions) on GitHub | Builds the installer on a Mac, and starts it on an Intel Mac: it needs no window, refuses a Mac it doesn't know, and shows no password. On a Mac with the Neo's kind of processor it starts only when GitHub has one free. |
 
 No machine of ours can test Apple's part: the startup screen, Apple's setup, and the approval of Linux. That needs a MacBook Neo.
