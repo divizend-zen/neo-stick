@@ -56,6 +56,27 @@ ask_password() {
   done
 }
 
+setting() { sed -n "s/^$1=//p" "$files/settings.txt" | tr -d '\r' | head -1; }
+
+# Windows doesn't give the Wi-Fi password to every program (WIFI_ASK=yes). It
+# is shown while it is typed: the keyboard here can type other characters than
+# the keys show, and macOS couldn't go online later with a wrong one.
+ask_wifi() {
+  local answer
+  while :; do
+    wifi=$(setting WIFI_NAME); say
+    while [ -z "$wifi" ]; do printf '  Name of your Wi-Fi: '; IFS= read -r wifi || exit 1; done
+    say "  Password of the Wi-Fi \"$wifi\". If it has none, just press Enter."
+    printf '  Wi-Fi password: '; IFS= read -r wifi_password || exit 1
+    if [ -n "$wifi_password" ] && { [ ${#wifi_password} -lt 8 ] || [ ${#wifi_password} -gt 63 ]; }; then
+      say "  A Wi-Fi password has 8 to 63 characters."; continue
+    fi
+    say "  The Mac will use the Wi-Fi \"$wifi\" with ${wifi_password:-no password}"
+    printf '  Press Enter if that is right, or type n: '; IFS= read -r answer || exit 1
+    case $answer in [nN]*) ;; *) return 0 ;; esac
+  done
+}
+
 main() {
   printf '\033[2J\033[H'
   say; say "  Set up this Mac with macOS and Linux"; say
@@ -76,17 +97,23 @@ main() {
   ! has_people "$data" || stop "This Mac has already been set up. The stick is only for new Macs."
   note "found a new macOS on $volumes"
   ask_password
+  wifi=; wifi_password=
+  [ "$(setting WIFI_ASK)" != yes ] || ask_wifi
 
   say; say "  Copying. This takes a minute or two..."
   target=$data/private/var/neo-stick
   rm -rf "$target"
   umask 077
   mkdir -p "$target" "$data/Library/LaunchDaemons" &&
-    cp -R "$files/" "$target/" &&
+    cp -R "$files/." "$target/" &&
+    { [ -z "$wifi" ] || {
+      sed '/^WIFI_/d' "$files/settings.txt" > "$target/settings.txt" &&
+        printf 'WIFI_NAME=%s\nWIFI_PASSWORD=%s\n' "$wifi" "$wifi_password" >> "$target/settings.txt"
+    }; } &&
     printf '%s\n' "$password" > "$target/password" &&
     printf 'user\n' > "$target/stage" ||
     { rm -rf "$target"; stop "The files could not be copied to the Mac."; }
-  unset password
+  unset password wifi_password
   chown -R 0:0 "$target"; chmod 700 "$target" "$target"/*.sh; chmod 600 "$target/password"
   # Last, so that an interrupted copy leaves a Mac that simply starts its usual setup.
   cp "$files/com.divizend.neo-stick.plist" "$data/Library/LaunchDaemons/" &&

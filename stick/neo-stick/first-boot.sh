@@ -69,9 +69,31 @@ make_user() {
   if id "$name" >/dev/null 2>&1; then stop "The Mac's owner has no secure token."; fi
   log "the owner could not be created: back to Apple's own setup"
   copy_log_to_stick
+  # First, so that a power cut can't leave a Mac without an owner and without setup.
+  rm -f "$root/private/var/db/.AppleSetupDone"; sync
   retire
-  rm -f "$root/private/var/db/.AppleSetupDone"
-  sync; reboot; exit 1
+  reboot; exit 1
+}
+
+# What Apple's setup would have asked first: language, keyboard and time zone,
+# for the sign-in screen, for the owner and for everybody who comes later.
+localize() {
+  local locale layout number name file key
+  locale=$(setting LINUX_LANGUAGE); locale=${locale%%.*}
+  layout=$(setting MAC_KEYBOARD_NAME); number=$(setting MAC_KEYBOARD_ID); name=$(setting USER_NAME)
+  for file in "$root/Library/Preferences" "$root/Users/$name/Library/Preferences"; do
+    mkdir -p "$file"
+    if [ -n "$locale" ]; then
+      defaults write "$file/.GlobalPreferences" AppleLanguages -array "$(printf '%s' "$locale" | tr _ -)"
+      defaults write "$file/.GlobalPreferences" AppleLocale "$locale"
+    fi
+    [ -z "$layout" ] || [ -z "$number" ] || for key in AppleEnabledInputSources AppleSelectedInputSources; do
+      defaults write "$file/com.apple.HIToolbox" $key -array \
+        "<dict><key>InputSourceKind</key><string>Keyboard Layout</string><key>KeyboardLayout ID</key><integer>$number</integer><key>KeyboardLayout Name</key><string>$layout</string></dict>"
+    done
+  done
+  chown -R "$name" "$root/Users/$name/Library/Preferences"
+  systemsetup -settimezone "$(setting TIME_ZONE)" >/dev/null 2>&1 || log "the time zone was not set"
 }
 
 join_network() {
@@ -128,24 +150,24 @@ update_macos() {
 install_linux() {
   local app executable line status
   wait_for_charger
-  banner "Linux is being installed. Please leave the Mac alone."
+  banner "NURA is being installed. Please leave the Mac alone."
   mkdir -p "$here/app" && tar -xf "$here/aurora.tar" -C "$here/app" || stop "The Linux installer is damaged."
   app=$here/app/Aurora\ Installer.app
-  executable="$app/Contents/MacOS/$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Contents/Info.plist")"
+  executable="$app/Contents/MacOS/$(defaults read "$app/Contents/Info" CFBundleExecutable)"
   mkdir -p "$here/preset"; : > "$here/linux-status"
-  { password | "$executable" --unattended --owner "$(setting USER_NAME)" --profile fedora-gnome \
+  { password | "$executable" --unattended --owner "$(setting USER_NAME)" --profile nura-gnome \
       --keyboard "$(setting MAC_KEYBOARD)" 2>&1; echo $? > "$here/linux-status"; } |
     while IFS= read -r line; do
       case $line in
-        "PERCENT "*0) banner "Linux is being downloaded: ${line#PERCENT }%. Please leave the Mac alone." ;;
+        "PERCENT "*0) banner "NURA is being downloaded: ${line#PERCENT }%. Please leave the Mac alone." ;;
         "PERCENT "*) ;;
         # Only from here on does the disk change; before that, a new try is safe.
-        "STEP install") go linux-running; banner "Linux is being installed. Please leave the Mac alone and the lid open." ;;
+        "STEP install") go linux-running; banner "NURA is being installed. Please leave the Mac alone and the lid open." ;;
         *) log "aurora: $line" ;;
       esac
     done
   status=$(cat "$here/linux-status")
-  [ "$status" = 0 ] || stop "Linux could not be installed."
+  [ "$status" = 0 ] || stop "NURA could not be installed."
 }
 
 main() {
@@ -155,14 +177,16 @@ main() {
   pmset -a disablesleep 1 >/dev/null 2>&1 || true
   while :; do
     case $(stage) in
-      user) make_user; banner "This Mac is being set up. Please leave it alone."; go network ;;
+      user) make_user; localize || log "language and keyboard were not set"; banner "This Mac is being set up. Please leave it alone."; go network ;;
       network) join_network; go update ;;
       update) join_network; update_macos; go settle ;;
       # Aurora wants one more start after an update before it changes the disk.
       settle) go linux; reboot; exit 0 ;;
       linux) join_network; install_linux; go preset ;;
       # The Mac went off while the disk was being changed: a person has to look.
-      linux-running) stop "The Mac was interrupted while Linux was being installed." ;;
+      linux-running)
+        if [ "$(cat "$here/linux-status" 2>/dev/null)" = 0 ]; then go preset; continue; fi
+        stop "The Mac was interrupted while Linux was being installed." ;;
       preset) bash "$here/linux-preset.sh" "$here" || log "no preset: Linux will ask its own questions"; go finish ;;
       finish)
         copy_log_to_stick

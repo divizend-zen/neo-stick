@@ -5,10 +5,9 @@
 # The signed image stays as it is. Only the small FAT partition Linux starts
 # from changes: it gets one extra start file (neo-stick/owner.img), and grub.cfg
 # passes it along through the image's own $tuned_initrd slot. Linux removes both
-# at its first start. The password travels only as a SHA-512 crypt hash.
+# at its first start (linux/neo-owner/owner.sh). The password travels only as a SHA-512 crypt hash.
 set -eu
 here=$1
-root=${NEO_ROOT:-}
 setting() { sed -n "s/^$1=//p" "$here/settings.txt" | tr -d '\r' | head -1; }
 
 # glibc's SHA-512 crypt ($6$) with nothing but openssl, which macOS has. Bytes
@@ -53,7 +52,7 @@ sha512_crypt() { # sha512_crypt PASSWORD SALT [ROUNDS]
 make_owner_image() { # make_owner_image OUTPUT
   local tree=$here/preset/tree salt key
   rm -rf "$tree"; mkdir -p "$tree"
-  cp -R "$here/linux/" "$tree/"
+  cp -R "$here/linux/." "$tree/"
   mkdir -p "$tree/etc/systemd/system/initrd.target.wants"
   ln -s ../neo-owner-handover.service "$tree/etc/systemd/system/initrd.target.wants/neo-owner-handover.service"
   salt=$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')
@@ -74,11 +73,11 @@ make_owner_image() { # make_owner_image OUTPUT
 # configuration. For the one start with owner.img, start the entry directly.
 patch_grub() { # patch_grub GRUB_CFG: 0 when changed or already done
   local config=$1
-  if grep -q '^# neo-stick$' "$config"; then return 0; fi
+  if grep -q '^# neo-stick begin$' "$config"; then return 0; fi
   [ "$(grep -c '^  configfile (\$root)/grub2/grub.cfg$' "$config")" = 1 ] || return 1
   awk '
     $0 == "  configfile ($root)/grub2/grub.cfg" {
-      print "# neo-stick"
+      print "# neo-stick begin"
       print "  if test -f \"($aurora_esp)/neo-stick/owner.img\"; then"
       print "    set boot=\"$aurora_esp\""
       print "    set tuned_params=\"\""
@@ -89,11 +88,14 @@ patch_grub() { # patch_grub GRUB_CFG: 0 when changed or already done
       print "    insmod blscfg"
       print "    blscfg"
       print "  else"
-      print "  " $0
+      print "# neo-stick else"
+      print
+      print "# neo-stick fi"
       print "  fi"
+      print "# neo-stick end"
       next }
     { print }' "$config" > "$here/preset/grub.cfg"
-  cp "$config" "$config.neo-stick" && cp "$here/preset/grub.cfg" "$config"
+  cp "$here/preset/grub.cfg" "$config"
 }
 
 preset() { # preset ESP_MOUNT

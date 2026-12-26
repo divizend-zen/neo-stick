@@ -1,0 +1,28 @@
+# What the NURA image installs, by NURA's and Alpine's package names.
+postmarketos-base
+postmarketos-base-systemd
+postmarketos-ui-gnome
+# Aurora's first start and disk encryption (aurora-platform)
+bash
+coreutils
+util-linux
+findutils
+python3
+cryptsetup
+btrfs-progs
+dosfstools
+e2fsprogs
+shadow
+keyutils
+kbd
+kmod
+jq
+plymouth
+zenity
+zstd
+# Wi-Fi and languages
+networkmanager
+networkmanager-wifi
+wpa_supplicant
+musl-locales
+lang

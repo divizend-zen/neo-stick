@@ -1,4 +1,4 @@
-From 7e47429d5bbdd5ff7682b905f3ee9d1ac570cb0d Mon Sep 17 00:00:00 2001
+From 7e7db4cddd899c645cf6f72b78ec1b3e3ead0c10 Mon Sep 17 00:00:00 2001
 From: Zen <zen@divizend.com>
 Date: Thu, 24 Dec 2026 23:18:53 +0100
 Subject: [PATCH] macOS: install without a window with --unattended
@@ -6,12 +6,16 @@ Subject: [PATCH] macOS: install without a window with --unattended
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 ---
  .../ClosedEngineHelperServer.swift            |  21 ++
+ .../Distributions/DistributionRegistry.swift  |   2 +-
+ .../Distributions/Nura.swift                  |  13 ++
  .../InProcessEngine.swift                     |  61 ++++++
+ .../InstallationSelection.swift               |   1 +
  .../InstallerExecutionCoordinator.swift       |  24 ++-
  .../AuroraAppleInstallerApp.swift             |  10 +
  .../KeyboardLayout.swift                      |   3 +
  .../UnattendedInstallation.swift              | 195 ++++++++++++++++++
- 6 files changed, 305 insertions(+), 9 deletions(-)
+ 9 files changed, 320 insertions(+), 10 deletions(-)
+ create mode 100644 macOS/Sources/AuroraAppleInstaller/Distributions/Nura.swift
  create mode 100644 macOS/Sources/AuroraAppleInstaller/InProcessEngine.swift
  create mode 100644 macOS/Sources/AuroraAppleInstallerApp/UnattendedInstallation.swift
 
@@ -47,6 +51,38 @@ index 076f2fb..041582e 100644
      func executeRegisteredJob(
        packageDirectory: FileHandle,
        authorization: MachineOwnerAuthorization,
+diff --git a/macOS/Sources/AuroraAppleInstaller/Distributions/DistributionRegistry.swift b/macOS/Sources/AuroraAppleInstaller/Distributions/DistributionRegistry.swift
+index 094cb80..22ff429 100644
+--- a/macOS/Sources/AuroraAppleInstaller/Distributions/DistributionRegistry.swift
++++ b/macOS/Sources/AuroraAppleInstaller/Distributions/DistributionRegistry.swift
+@@ -2,7 +2,7 @@
+ /// new distribution is one line here plus its descriptor file.
+ public enum DistributionRegistry {
+   public static let all: [DistributionDescriptor] = [
+-    .fedora, .arch, .nixos, .debian, .ubuntu, .omarchy,
++    .fedora, .arch, .nixos, .debian, .ubuntu, .omarchy, .nura,
+   ]
+ 
+   /// What this build can install: every entry that is not hidden.
+diff --git a/macOS/Sources/AuroraAppleInstaller/Distributions/Nura.swift b/macOS/Sources/AuroraAppleInstaller/Distributions/Nura.swift
+new file mode 100644
+index 0000000..3228c99
+--- /dev/null
++++ b/macOS/Sources/AuroraAppleInstaller/Distributions/Nura.swift
+@@ -0,0 +1,13 @@
++extension DistributionDescriptor {
++  /// NURA's own packages on Aurora's kernel and start chain, built and signed
++  /// by the neo-stick project for the one app it is sealed into.
++  public static let nura = DistributionDescriptor(
++    distribution: .nura, title: "NURA", shortTitle: "NURA",
++    desktops: [.gnome],
++    noticeMarkdown:
++      "This edition is based on [NURA](https://nura.eco/) and is not provided or endorsed by the "
++      + "NURA project.",
++    payloadLayouts: [.init("nura-btrfs-v1", filesystem: "btrfs")],
++    availability: .everyone,
++    summary: "Based on Alpine Linux")
++}
 diff --git a/macOS/Sources/AuroraAppleInstaller/InProcessEngine.swift b/macOS/Sources/AuroraAppleInstaller/InProcessEngine.swift
 new file mode 100644
 index 0000000..552771e
@@ -114,6 +150,18 @@ index 0000000..552771e
 +    }
 +  }
 +#endif
+diff --git a/macOS/Sources/AuroraAppleInstaller/InstallationSelection.swift b/macOS/Sources/AuroraAppleInstaller/InstallationSelection.swift
+index 638254e..36e8c1c 100644
+--- a/macOS/Sources/AuroraAppleInstaller/InstallationSelection.swift
++++ b/macOS/Sources/AuroraAppleInstaller/InstallationSelection.swift
+@@ -39,6 +39,7 @@ public struct AuroraDistribution: RawRepresentable, Hashable, Codable, Identifia
+   public static let omarchy = Self(id: "omarchy")
+   public static let debian = Self(id: "debian")
+   public static let ubuntu = Self(id: "ubuntu")
++  public static let nura = Self(id: "nura")
+ 
+   /// Every registered distribution, hidden ones included, in chooser order.
+   public static var allCases: [Self] { DistributionRegistry.all.map(\.distribution) }
 diff --git a/macOS/Sources/AuroraAppleInstaller/InstallerExecutionCoordinator.swift b/macOS/Sources/AuroraAppleInstaller/InstallerExecutionCoordinator.swift
 index b708d37..cd97dc7 100644
 --- a/macOS/Sources/AuroraAppleInstaller/InstallerExecutionCoordinator.swift

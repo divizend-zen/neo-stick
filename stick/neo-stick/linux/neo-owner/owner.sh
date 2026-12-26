@@ -16,13 +16,15 @@ if ! getent passwd "$name" >/dev/null; then
     --password "$(setting PASSWORD_HASH)" "$name"
 fi
 home=$root$(getent passwd "$name" | cut -d: -f6)
+chmod 0700 "$home"  # NURA makes it readable for everyone, Fedora doesn't.
 install -d -m 0700 -o "$name" -g "$name" "$home/.config"
 # GNOME's welcome screens ask what is already answered here.
 printf 'yes\n' > "$home/.config/gnome-initial-setup-done"
 chown "$name:$name" "$home/.config/gnome-initial-setup-done"
 
 language=$(setting LINUX_LANGUAGE)
-if [[ -n $language ]] && locale -a 2>/dev/null | tr -d - | grep -qix "${language//-/}"; then
+# Fedora lists de_DE.utf8, NURA de_DE. Both know the language by the same first part.
+if [[ $language =~ ^[a-z]{2}_[A-Z]{2}\.UTF-8$ ]] && locale -a 2>/dev/null | cut -d. -f1 | grep -qx "${language%%.*}"; then
   printf 'LANG=%s\n' "$language" > "$root/etc/locale.conf"
 fi
 keyboard=$(setting LINUX_KEYBOARD)
@@ -55,9 +57,15 @@ relabel "$home" "$root/etc/passwd" "$root/etc/shadow" "$root/etc/group" "$root/e
   "$root/etc/NetworkManager/system-connections"
 sync
 
-# Done: the start partition goes back to exactly what the image shipped.
-for config in "$esp"/EFI/*/grub.cfg.neo-stick; do
-  [[ ! -f $config ]] || mv -f "$config" "${config%.neo-stick}"
-done
+# Done. The settings go first: without owner.img, Linux starts as usual even if
+# the power fails before the lines in grub.cfg are gone. Only those lines go,
+# because Aurora writes this installation's IDs into the same files.
 rm -rf "$esp/neo-stick" "$(dirname "$conf")/owner.conf"
+sync
+for config in "$esp"/EFI/*/grub.cfg; do
+  grep -q '^# neo-stick begin$' "$config" || continue
+  sed -e '/^# neo-stick begin$/,/^# neo-stick else$/d' -e '/^# neo-stick fi$/,/^# neo-stick end$/d' "$config" > "$config.new"
+  sync
+  mv -f "$config.new" "$config"
+done
 sync
