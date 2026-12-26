@@ -7,7 +7,8 @@ permissions:
 jobs:
   aurora:
     name: Aurora without a window
-    runs-on: macos-26
+    # Builds for the Neo's processor all the same. GitHub often has no Mac with such a processor free, and gives up after 15 minutes.
+    runs-on: macos-26-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -24,6 +25,23 @@ jobs:
         run: |
           sw_vers; xcrun swift --version
           aurora/build.sh "$RUNNER_TEMP/out" ${PROFILE:+"$PROFILE"}
+      # An archive keeps the file permissions, which GitHub's own artifacts lose.
+      - name: Pack
+        run: tar -C "$RUNNER_TEMP/out" -cf "$RUNNER_TEMP/aurora-app.tar" "Aurora Installer.app"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aurora-app
+          path: ${{ runner.temp }}/aurora-app.tar
+  start:
+    name: The same program on a Mac like the Neo
+    needs: aurora
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: aurora-app
+      - run: mkdir "$RUNNER_TEMP/out" && tar -xf aurora-app.tar -C "$RUNNER_TEMP/out"
       - name: It starts without a window and refuses a Mac it doesn't know
         run: |
           app="$RUNNER_TEMP/out/Aurora Installer.app"
@@ -36,10 +54,3 @@ jobs:
           status=0; echo secret-pw | "$exe" --unattended --owner runner > user.log 2>&1 || status=$?
           cat user.log; [[ $status -eq 1 ]]; grep -q 'has to run as root' user.log
           ! grep -q secret-pw user.log
-      # An archive keeps the file permissions, which GitHub's own artifacts lose.
-      - name: Pack
-        run: tar -C "$RUNNER_TEMP/out" -cf "$RUNNER_TEMP/aurora-app.tar" "Aurora Installer.app"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: aurora-app
-          path: ${{ runner.temp }}/aurora-app.tar
