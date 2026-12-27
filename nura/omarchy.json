@@ -1,0 +1,34 @@
+[
+  {
+    "sourceURL": "https://github.com/aurora-silicon/omarchy-aurora/releases/download/payload-omarchy-hyprland-51239239639/omarchy-hyprland-build-51239239639.zip.part00",
+    "sha256": "sha256:98d751590255fe178770ecb50b098dba96598b446dcbc73b61dc049dff1533bc"
+  },
+  {
+    "sourceURL": "https://github.com/aurora-silicon/omarchy-aurora/releases/download/payload-omarchy-hyprland-51239239639/omarchy-hyprland-build-51239239639.zip.part01",
+    "sha256": "sha256:47ca3d051588a1e46fef0fc147908e3aec6f19b913fd67527e50d358c99c54ca"
+  },
+  {
+    "sourceURL": "https://github.com/aurora-silicon/omarchy-aurora/releases/download/payload-omarchy-hyprland-51239239639/omarchy-hyprland-build-51239239639.zip.part02",
+    "sha256": "sha256:6e87c181b4351909b77362047c22918392a5607a909026c8b3364c8d90bddaea"
+  },
+  {
+    "sourceURL": "https://github.com/aurora-silicon/omarchy-aurora/releases/download/payload-omarchy-hyprland-51239239639/omarchy-hyprland-build-51239239639.zip.part03",
+    "sha256": "sha256:043955d886e6b4e08b38d0b834b8fd4b65230c725cb4c4820a7107a54314e9cd"
+  },
+  {
+    "sourceURL": "https://github.com/aurora-silicon/omarchy-aurora/releases/download/payload-omarchy-hyprland-51239239639/omarchy-hyprland-build-51239239639.zip.part04",
+    "sha256": "sha256:7b07b230b906ee5eee629c5bc8c802bfae08bf03a67aa6ea0a2fec1e1e802176"
+  },
+  {
+    "sourceURL": "https://github.com/aurora-silicon/omarchy-aurora/releases/download/payload-omarchy-hyprland-51239239639/omarchy-hyprland-build-51239239639.zip.part05",
+    "sha256": "sha256:371ede80c3b6402d39f7dfeeea64f35db357392d4d48e0abb4f1de1fef7e7b01"
+  },
+  {
+    "sourceURL": "https://github.com/aurora-silicon/omarchy-aurora/releases/download/payload-omarchy-hyprland-51239239639/omarchy-hyprland-build-51239239639.zip.part06",
+    "sha256": "sha256:f63507d57397ef5f59c50f0e0d1b40484efb418a2ad68a70389bf10b98289fca"
+  },
+  {
+    "sourceURL": "https://github.com/aurora-silicon/omarchy-aurora/releases/download/payload-omarchy-hyprland-51239239639/omarchy-hyprland-build-51239239639.zip.part07",
+    "sha256": "sha256:f47aab80f7f60f77b66a6e5ef82ee6ce2d3bce6384e09763f9ea70985705adc5"
+  }
+]
