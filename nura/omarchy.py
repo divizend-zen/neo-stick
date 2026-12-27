@@ -30,6 +30,7 @@ def extract(work):
                     target.write(block)
             target.truncate()
     archive.unlink()
+    (work / 'tree').mkdir()
     subprocess.run(['btrfs', 'restore', '-S', '-m', '-x', work / 'root.img', work / 'tree'], check=True)
     (work / 'root.img').unlink()
 
