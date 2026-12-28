@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 """Use the installed Fedora boot entry and its final disk IDs for both roots."""
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -19,9 +20,12 @@ def install(boot, kernel):
     if len(entries) != 1 or entries[0].count('rootflags=subvol=root') != 1:
         raise ValueError('Expected one installed NURA entry with subvol=root')
     options = entries[0]
-    if sum(arg.startswith('root=UUID=') for arg in options) != 1:
+    if sum(arg.startswith('rootflags=') for arg in options) != 1:
+        raise ValueError('Ambiguous root flags')
+    roots = [arg for arg in options if arg.startswith('root=')]
+    if len(roots) != 1 or not re.fullmatch(r'root=UUID=[a-zA-Z0-9-]+', roots[0]):
         raise ValueError('Missing or ambiguous root UUID')
-    menu = ['set default=0', 'set timeout_style=menu', 'set timeout=8']
+    menu = ['# neo-stick triple boot', 'set default=0', 'set timeout_style=menu', 'set timeout=8']
     for title, subvol in [('NURA', 'root'), ('Omarchy', 'omarchy')]:
         args = ' '.join(f'rootflags=subvol={subvol}' if arg == 'rootflags=subvol=root'
                         else arg for arg in options)

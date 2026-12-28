@@ -35,6 +35,7 @@ scripts:
     - python3 tests/scripts/test_initrd_keyboard.py
     - python3 tests/scripts/test_recovery.py
     - python3 tests/scripts/test_first_boot.py
+    - python3 tests/scripts/test_triple_boot.py
 
 # NURA for the MacBook Neo: built from its own packages, packed for the installer, and exactly
 # that package starts in an emulator. With RELEASE=1 the tested package is kept. With

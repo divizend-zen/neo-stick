@@ -3,6 +3,13 @@
 set -euo pipefail
 state=/var/lib/aurora/firstboot
 [[ -s $state/disk-rekeyed && ! -e $state/pending ]]
+# Power can fail after the menu rename but before the path unit is retired.
+# Omarchy may have been used since then. Never reset its account on replay.
+header=$(head -n1 /boot/grub2/grub.cfg)
+if [[ $header == '# neo-stick triple boot' ]]; then
+  touch "$state/omarchy-ready"
+  exit 0
+fi
 read -r name < "$state/complete"
 [[ $name =~ ^[a-z][a-z0-9_-]{0,30}$ ]]
 uid=$(id -u "$name")
