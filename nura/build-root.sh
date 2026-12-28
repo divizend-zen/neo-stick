@@ -7,7 +7,7 @@
 # image has Fedora. Aurora's kernel, start chain and disk encryption stay,
 # because only they run on this Mac.
 #
-# The result is a drop-in root.img: same file system ID, same "root" volume.
+# The result is a drop-in root.img: same file system ID, NURA in "root", Omarchy in "omarchy".
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$3"
@@ -108,15 +108,39 @@ find "$root/usr/lib/pam.d" "$root/etc/pam.d" "$root/usr/share/pam.d" -name '*gdm
 inside /bin/sh -c 'command -v unix_chkpwd logger useradd localectl; ls -la /sbin/unix_chkpwd /lib/security/pam_exec.so /usr/lib/security/pam_exec.so; getent passwd | grep -E "gdm|messagebus|dbus|polkit"; locale -a | grep de_; ls -la /etc/localtime /usr/share/zoneinfo/Europe/Berlin' || true
 "$work/apk/sbin/apk.static" --arch aarch64 --root "$root" search dracut mkinitcpio | head || true
 
+say "Omarchy on the same Aurora kernel"
+python3 "$here/omarchy.py" "$work/arch"
+arch=$work/arch/tree/root
+[[ -x $arch/usr/bin/Hyprland && -d $arch/usr/share/omarchy ]]
+[[ -z $(ls -A "$work/arch/tree/home") ]]
+# The two systems boot from the same boot.img. Keep Arch's packaged
+# modules under their own version so pacman still owns the right files.
+cp -a "$fedora/usr/lib/modules/$kernel" "$arch/usr/lib/modules/"
+for system in "$root" "$arch"; do
+  test -s "$system/usr/lib/modules/$kernel/modules.dep"
+done
+# Use the same firmware tree as NURA, including Aurora's hardware files.
+mv "$arch/usr/lib/firmware" "$work/arch/stock-firmware"
+cp -a "$root/usr/lib/firmware" "$arch/usr/lib/"
+# Refresh after Aurora assigns per-installation UUIDs on first boot.
+install -Dm755 "$here/files/omarchy-fstab" "$root/usr/lib/neo-stick/omarchy-fstab"
+sh "$here/files/omarchy-fstab" "$root/etc/fstab" > "$arch/etc/fstab"
+: > "$arch/etc/machine-id"
 say "pack"
 rm -rf "$root/var/cache/apk"/* "$root/tmp"/*
-install -d "$work/tree/home"
+install -d "$work/tree/home" "$work/tree/omarchy-home"
+mv "$arch" "$work/tree/omarchy"
 mv "$root" "$work/tree/root"
-size=$(stat -c %s "$source")
+# Start at the Aurora baseline of 32 GiB. Keep at least 8 GiB for Btrfs
+# metadata, encryption and updates. payload.py publishes the actual size.
+used=$(du -s -B1G "$work/tree" | cut -f1)
+size=$(( (used + 8 > 32 ? used + 8 : 32) << 30 ))
+du -sh "$work/tree"/*
 rm -f "$output"
 truncate -s "$size" "$output"
 # --rootdir writes the file system without mounting it. Later sizes are Aurora's business.
-mkfs.btrfs -q -f -s 4096 -U "$uuid" -L aurora --rootdir "$work/tree" --subvol rw:root --subvol rw:home "$output"
+mkfs.btrfs -q -f -s 4096 -U "$uuid" -L aurora --rootdir "$work/tree" --subvol rw:root --subvol rw:home \
+  --subvol rw:omarchy --subvol rw:omarchy-home "$output"
 [[ $(stat -c %s "$output") == "$size" ]] || truncate -s "$size" "$output"
 blkid -p "$output"
 btrfs inspect-internal dump-super "$output" | grep -E '^(total_bytes|bytes_used|sectorsize|nodesize|compat_ro_flags|incompat_flags)'

@@ -1,0 +1,14 @@
+#!/bin/sh
+# Use NURA's installation-specific IDs, but never mount its root or home.
+awk '
+  $2 == "/" && $3 == "btrfs" && $4 ~ /(^|,)subvol=root(,|$)/ {
+    sub(/subvol=root/, "subvol=omarchy", $4)
+    roots++
+  }
+  $2 == "/home" && $3 == "btrfs" && $4 ~ /(^|,)subvol=home(,|$)/ {
+    sub(/subvol=home/, "subvol=omarchy-home", $4)
+    homes++
+  }
+  { print }
+  END { if (roots != 1 || homes != 1) exit 1 }
+' "$1"

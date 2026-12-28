@@ -56,16 +56,9 @@ nura:
       curl ca-certificates tar gzip python3 kmod make git mtools dosfstools fdisk cpio openssl device-tree-compiler
       cryptsetup-bin qemu-system-arm qemu-system-gui qemu-efi-aarch64 ipxe-qemu > /dev/null 2>&1
   script:
-    - python3 nura/omarchy.py vm/omarchy
-    - |
-      root=vm/omarchy/tree/root
-      du -sh vm/omarchy/tree/*
-      cat "$root/etc/fstab"
-      ls -l "$root/usr/lib/modules" "$root/etc/systemd/system" "$root/home"
-      find "$root" -iname "*firstboot*" -o -iname "*omarchy*setup*" | head -80
-      if [ -n "$PROBE" ]; then exit 0; fi
     - python3 -u tests/vm/run.py vm --only-download
     - bash nura/build-root.sh vm/root.img vm/nura.img vm/work 2>&1 | tee vm/nura.log
+    - btrfs check --readonly vm/nura.img
     - python3 -u nura/payload.py vm/image.zip vm/installer-data-fedora-gnome.json vm/nura.img "$DOWNLOADS" vm/release
     - rm -rf vm/root.img vm/nura.img vm/work vm/image.zip; ls -l vm/release
     - python3 -u tests/vm/run.py vm --package vm/release ${CUT:+--cut "$CUT"}
