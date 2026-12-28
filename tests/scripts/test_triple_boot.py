@@ -59,6 +59,11 @@ class BootFiles(unittest.TestCase):
         self.assertNotEqual(subprocess.run(['bash', '-c', guard]).returncode, 0)
         self.assertFalse(ready.exists())
         (self.boot / 'disk-rekeyed').write_text('yes')
+        pending = self.boot / "pending"
+        pending.touch()
+        self.assertNotEqual(subprocess.run(["bash", "-c", guard]).returncode, 0)
+        self.assertFalse(ready.exists())
+        pending.unlink()
         subprocess.run(['bash', '-c', guard], check=True)
         self.assertTrue(ready.exists())
         self.cfg.write_text('original')

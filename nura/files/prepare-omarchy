@@ -2,7 +2,7 @@
 # Runs in NURA after first sign-in. The service owns a private mount namespace.
 set -euo pipefail
 state=/var/lib/aurora/firstboot
-[[ -s $state/disk-rekeyed && ! -e $state/pending ]]
+[[ -s $state/disk-rekeyed && ! -e $state/pending ]] || exit 1
 # Power can fail after the menu rename but before the path unit is retired.
 # Omarchy may have been used since then. Never reset its account on replay.
 header=$(head -n1 /boot/grub2/grub.cfg)
@@ -24,7 +24,7 @@ mv "$arch/etc/fstab.new" "$arch/etc/fstab"
 # A restart can find a locked account between useradd and chpasswd. Never
 # assign the password to a packaged account or a different home.
 if ! grep -q "^$name:" "$arch/etc/passwd"; then
-  chroot "$arch" /usr/bin/useradd -M -U -u "$uid" -G wheel -s /bin/bash \
+  chroot "$arch" /usr/bin/useradd -m -U -u "$uid" -G wheel -s /bin/bash \
     -c "$(getent passwd "$name" | cut -d: -f5)" "$name"
 fi
 grep -Eq "^$name:x:$uid:[0-9]+:[^:]*:/home/$name:/bin/bash$" "$arch/etc/passwd"

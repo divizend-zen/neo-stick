@@ -293,6 +293,8 @@ class Machine:
         expression, deadline, seen = re.compile(pattern), time.monotonic() + minutes * 60, 0
         while True:
             for line in self.lines[seen:]:
+                if 'omarchy-aurora-owners.service: Failed with result' in line:
+                    self.give_up(line)
                 if expression.search(line):
                     say(f'{what}: yes')
                     return line
@@ -443,7 +445,8 @@ def restart(work, info, system):
     machine.pause(60)
     machine.screenshot('disk-password')
     machine.type(PASSWORD)
-    machine.wait('NEO-REPORT greeter', 60, 'the password unlocks the disk')
+    machine.wait('NEO-REPORT root-mounted', 10, 'the password unlocks the disk')
+    machine.wait('NEO-REPORT greeter', 30, 'the sign-in screen is available')
     machine.wait('NEO-REPORT facts done', 10, 'account and mount details')
     facts = dict(re.findall(r'^NEO-REPORT (\S+) ?(.*)$', '\n'.join(machine.lines), re.M))
     good = []

@@ -7,6 +7,7 @@ once() { [[ -e /run/neo-test/said-$1 ]] || { : > "/run/neo-test/said-$1"; shift;
 runs() { local p; for p in /proc/[0-9]*; do [[ $(cat "$p/comm" 2>/dev/null) == "$1" && $(stat -c %U "$p" 2>/dev/null) == "$user" ]] && return 0; done; return 1; }
 # A session can run in the background while the sign-in screen is still the one people see.
 on_screen() { [[ $(loginctl show-session "$(loginctl show-seat seat0 -p ActiveSession --value)" -p Name --value) == "$user" ]]; }
+say "root-mounted $(findmnt -rn -o FSROOT /)"
 while sleep 5; do
   if systemctl is-active -q display-manager.service; then once greeter greeter active; fi
   if on_screen && runs gnome-shell && journalctl -b -o cat "_UID=$(id -u "$user")" | grep -q 'Reached target GNOME Session Manager is ready'; then
