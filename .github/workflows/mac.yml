@@ -26,11 +26,9 @@ jobs:
       - name: NURA's profile
         run: |
           . nura/release.env
-          [[ -n $NURA_RELEASE ]] || { echo "no NURA release yet"; exit 0; }
-          curl -fsSL --retry 4 -o "$RUNNER_TEMP/profiles.tar.gz" \
-            "https://github.com/$GITHUB_REPOSITORY/releases/download/$NURA_RELEASE/profiles.tar.gz"
-          echo "$NURA_PROFILES_SHA256  $RUNNER_TEMP/profiles.tar.gz" | shasum -a 256 -c -
-          tar -xzf "$RUNNER_TEMP/profiles.tar.gz" -C "$RUNNER_TEMP"
+          echo "$NURA_PROFILES_SHA256  nura/profiles.tar.gz" | shasum -a 256 -c -
+          tar -xzf nura/profiles.tar.gz -C "$RUNNER_TEMP"
+          grep -Fq "/releases/download/$NURA_RELEASE/" "$RUNNER_TEMP/Profiles/nura-gnome/catalog.json"
           echo "PROFILE=$RUNNER_TEMP/Profiles/nura-gnome" >> "$GITHUB_ENV"
       - name: Build
         run: |
