@@ -9,6 +9,8 @@ awk '
     sub(/subvol=home/, "subvol=omarchy-home", $4)
     homes++
   }
+  # Only NURA maintains the shared kernel and EFI boot files.
+  $2 == "/boot" || $2 == "/boot/efi" { next }
   { print }
   END { if (roots != 1 || homes != 1) exit 1 }
 ' "$1"

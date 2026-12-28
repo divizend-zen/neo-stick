@@ -1,0 +1,47 @@
+#!/bin/bash
+# Runs in NURA after first sign-in. The service owns a private mount namespace.
+set -euo pipefail
+state=/var/lib/aurora/firstboot
+[[ -s $state/disk-rekeyed && ! -e $state/pending ]]
+read -r name < "$state/complete"
+[[ $name =~ ^[a-z][a-z0-9_-]{0,30}$ ]]
+uid=$(id -u "$name")
+(( uid >= 1000 && uid < 60000 ))
+arch=/run/neo-omarchy
+mount -t btrfs -o subvol=omarchy /dev/mapper/root "$arch"
+mount -t btrfs -o subvol=omarchy-home /dev/mapper/root "$arch/home"
+test -s "$arch/usr/lib/modules/$(uname -r)/modules.dep"
+/usr/lib/neo-stick/omarchy-fstab /etc/fstab > "$arch/etc/fstab.new"
+mv "$arch/etc/fstab.new" "$arch/etc/fstab"
+
+# A restart can find a locked account between useradd and chpasswd. Never
+# assign the password to a packaged account or a different home.
+if ! grep -q "^$name:" "$arch/etc/passwd"; then
+  chroot "$arch" /usr/bin/useradd -M -U -u "$uid" -G wheel -s /bin/bash \
+    -c "$(getent passwd "$name" | cut -d: -f5)" "$name"
+fi
+grep -Eq "^$name:x:$uid:[0-9]+:[^:]*:/home/$name:/bin/bash$" "$arch/etc/passwd"
+gid=$(awk -F: -v user="$name" '$1 == user {print $4}' "$arch/etc/passwd")
+install -d -m700 -o "$uid" -g "$gid" "$arch/home/$name"
+awk -F: -v user="$name" '$1 == user && $2 ~ /^\$/ {print user ":" $2; found++}
+  END {if (found != 1) exit 1}' /etc/shadow | chroot "$arch" /usr/bin/chpasswd -e
+install -Dm440 /etc/sudoers.d/10-aurora-owner "$arch/etc/sudoers.d/10-aurora-owner"
+for file in locale.conf localtime vconsole.conf X11/xorg.conf.d/00-keyboard.conf \
+            NetworkManager/system-connections/neo-stick.nmconnection; do
+  [[ -e /etc/$file ]] || continue
+  mkdir -p "$arch/etc/$(dirname "$file")"
+  cp -a --remove-destination "/etc/$file" "$arch/etc/$file"
+done
+# Arch's own finalize-owners service seeds the home and runs Omarchy's
+# deferred provisioning before greetd. Disk recovery remains with NURA.
+install -d -m700 "$arch$state"
+cp "$state/complete" "$state/disk-rekeyed" "$arch$state/"
+rm -f "$arch$state/pending"
+sync
+umount "$arch/home"
+umount "$arch"
+
+# Publish last. Preserve the unmodified Aurora config even across a retry.
+/usr/lib/neo-stick/linux-menu /boot "$(uname -r)"
+touch "$state/omarchy-ready"
+sync

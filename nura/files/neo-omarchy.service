@@ -1,0 +1,11 @@
+[Unit]
+Description=Prepare the Omarchy owner and Linux boot menu
+RequiresMountsFor=/boot
+
+[Service]
+Type=oneshot
+PrivateMounts=yes
+RuntimeDirectory=neo-omarchy
+ExecStart=/usr/lib/neo-stick/prepare-omarchy
+TimeoutStartSec=10min
+RemainAfterExit=yes

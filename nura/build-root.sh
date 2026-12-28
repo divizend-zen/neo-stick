@@ -100,6 +100,9 @@ inside systemctl preset-all --preset-mode=enable-only 2>&1 | tail -3
 inside systemctl set-default graphical.target
 inside systemctl enable gdm.service NetworkManager.service aurora-firstboot.service aurora-gpu-ready.service \
   aurora-recovery-key.service aurora-recovery-key-done.path
+install -m644 "$here"/files/neo-omarchy.{path,service} "$root/usr/lib/systemd/system/"
+install -m755 "$here"/files/{prepare-omarchy,linux-menu} "$root/usr/lib/neo-stick/"
+inside systemctl enable neo-omarchy.path
 inside systemctl mask systemd-firstboot.service
 # NURA opens SSH with a password, for phones without a keyboard. A laptop doesn't need that.
 inside systemctl disable sshd.service || true
@@ -125,6 +128,11 @@ cp -a "$root/usr/lib/firmware" "$arch/usr/lib/"
 # Refresh after Aurora assigns per-installation UUIDs on first boot.
 install -Dm755 "$here/files/omarchy-fstab" "$root/usr/lib/neo-stick/omarchy-fstab"
 sh "$here/files/omarchy-fstab" "$root/etc/fstab" > "$arch/etc/fstab"
+test -x "$arch/usr/lib/omarchy-aurora/finalize-owners"
+unit=/usr/lib/systemd/system/omarchy-aurora-owners.service
+test -s "$arch$unit"
+install -d "$arch/etc/systemd/system/multi-user.target.wants"
+ln -sfn "$unit" "$arch/etc/systemd/system/multi-user.target.wants/"
 : > "$arch/etc/machine-id"
 say "pack"
 rm -rf "$root/var/cache/apk"/* "$root/tmp"/*
