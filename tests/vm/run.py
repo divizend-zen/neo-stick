@@ -58,6 +58,14 @@ def download(work):
 def shipped_package(work, folder):
     """The package nura/payload.py made, checked against the catalog that is sealed into the installer."""
     catalog, = folder.glob('Profiles/*/catalog.json')
+    public = catalog.with_name('trust-root.ed25519.pub').read_bytes()
+    release = json.loads(catalog.with_name('release.json').read_text())
+    if len(public) != 32 or release['trust_root_fingerprint'] != 'sha256:' + hashlib.sha256(public).hexdigest():
+        sys.exit('catalog key does not match the release fingerprint')
+    # DER SubjectPublicKeyInfo header for a raw Ed25519 public key.
+    run('openssl', 'pkeyutl', '-verify', '-pubin', '-keyform', 'DER', '-inkey', '/dev/stdin',
+        '-rawin', '-in', catalog, '-sigfile', catalog.with_suffix('.json.sig'),
+        input=bytes.fromhex('302a300506032b6570032100') + public)
     model, = json.loads(catalog.read_text())['models']
     digest, archive = hashlib.sha256(), work / 'image.zip'
     with open(archive, 'wb') as out:
@@ -83,7 +91,7 @@ def copy_sparse(source, target, offset):
         position += len(block)
 
 
-def build_disk(work, archive, metadata):
+def build_disk(work, archive, metadata, triple=False):
     package = zipfile.ZipFile(archive)
     sizes = {i.filename: i.file_size for i in package.infolist()}
     esp = work / 'esp'
@@ -111,7 +119,7 @@ def build_disk(work, archive, metadata):
     (stick / 'password').write_text(PASSWORD)
     run('bash', '-c', 'NEO_TEST=1; . "$1/linux-preset.sh" "$1"; preset "$2"', 'preset', stick, esp)
     say('the stick prepared the start partition')
-    add_reporter(work, esp / 'neo-stick/owner.img')
+    add_reporter(work, esp / 'neo-stick/owner.img', triple=triple)
 
     esp_bytes, boot_bytes = 524288000, sizes['boot.img']
     root_bytes = sizes['root.img'] + (1 << 30)
@@ -136,7 +144,7 @@ def build_disk(work, archive, metadata):
                 copy_sparse(source, target, start * SECTOR)
     archive.unlink()
     say('disk ready')
-    return dict(disk=disk, ids=ids, shipped=shipped, starts=starts, lengths=lengths)
+    return dict(disk=disk, ids=ids, shipped=shipped, starts=starts, lengths=lengths, triple=triple)
 
 
 def write_esp(tree, fat, size, serial):
@@ -147,7 +155,7 @@ def write_esp(tree, fat, size, serial):
     run('mcopy', '-i', fat, '-s', '-Q', *sorted(tree.iterdir()), '::/')
 
 
-def add_reporter(work, image, second=False):
+def add_reporter(work, image, second=False, triple=False):
     """Append the test's own reporter as a further archive; the stick's part stays byte for byte."""
     tree = work / 'reporter'
     shutil.rmtree(tree, ignore_errors=True)
@@ -161,6 +169,8 @@ def add_reporter(work, image, second=False):
     for name in ('journal.conf', 'slow.conf', 'neo-report.service', 'report.sh'):
         shutil.copy(HERE / 'guest' / name, tree / 'neo-test')
     (tree / 'neo-test/user').write_text(SETTINGS['USER_NAME'])
+    if triple:
+        (tree / 'neo-test/triple').touch()
     if second:
         (tree / 'neo-test/second').write_text('')
     archive = subprocess.run('find . ! -name . | LC_ALL=C sort | cpio -o -H newc --quiet', shell=True, cwd=tree,
@@ -335,6 +345,13 @@ def sign_in(machine, what):
     # The emulator needs minutes to draw the greeter. Keys sent before are lost, as on a real computer.
     for _ in range(8):
         machine.wait_for_picture(10)
+        if machine.name == 'omarchy':
+            machine.pause(25)
+            machine.screenshot('greeter')
+            machine.type(PASSWORD)
+            if machine.wait('NEO-REPORT desktop', 5, what, required=False):
+                return
+            continue
         machine.key('esc')
         machine.pause(5)
         machine.key('ret')  # Choose the only account shown.
@@ -374,6 +391,9 @@ def first_start(work, info, cut):
     machine.pause(100)
     machine.screenshot('desktop')
     machine.wait('NEO-REPORT rekeyed', 60, 'the disk now has the same password')
+    if info['triple']:
+        line = machine.wait('NEO-REPORT menu ', 15, 'Omarchy setup ended')
+        good.append(check('boot menu installed', line.endswith('menu ready'), True))
     good.append(check('switched off cleanly', machine.wait_off(20), True))
     for name in CONFIGS:
         good.append(check(f'{name} is as shipped, with this installation\'s IDs',
@@ -398,32 +418,48 @@ def opens(work, info, password):
                           input=password.encode(), stderr=subprocess.DEVNULL).returncode == 0
 
 
-def second_start(work, info):
-    """The everyday start. Only the test's reporter is added; everything else is what the first start left."""
+def restart(work, info, system):
+    """Use the installed entries. Select Omarchy once, then test the unmodified default."""
     reporter = work / 'reporter.img'
     reporter.write_bytes(b'')
     add_reporter(work, reporter, second=True)
-    config = work / 'second.cfg'
-    config.write_text(esp_file(info, CONFIGS[0]).decode().replace(
-        '  configfile ($root)/grub2/grub.cfg',
-        '  set tuned_initrd="($aurora_esp)/reporter.img"\n  export tuned_initrd\n  set boot="$aurora_esp"\n'
-        '  set default=0\n  set timeout=0\n  insmod blscfg\n  blscfg'))
     where = f"{info['disk']}@@{info['starts'][0] * SECTOR}"
     run('mcopy', '-o', '-i', where, reporter, '::/reporter.img')
+    config = work / 'restart.cfg'
+    handoff = '  configfile ($root)/grub2/grub.cfg'
     for name in CONFIGS:
+        original = info['installed'][name]
+        if original.count(handoff) != 1:
+            sys.exit('unexpected EFI handoff')
+        # source defines the actual menu in this GRUB context so the test
+        # can select the second entry without racing the keyboard timeout.
+        selection = ('  source ($root)/grub2/grub.cfg\n  set default=1'
+                     if system == 'omarchy' else handoff)
+        config.write_text(original.replace(handoff,
+            '  set tuned_initrd="($aurora_esp)/reporter.img"\n  export tuned_initrd\n' + selection))
         run('mcopy', '-o', '-i', where, config, f'::/{name}')
-    machine = Machine(work, info, 'second')
+    machine = Machine(work, info, system)
     machine.wait(r'aurora-initrd-root|Prepare and unlock the Aurora root', 30, 'the start reached the disk password')
     machine.pause(60)
     machine.screenshot('disk-password')
     machine.type(PASSWORD)
     machine.wait('NEO-REPORT greeter', 60, 'the password unlocks the disk')
-    facts_line = machine.wait('NEO-REPORT mode', 10, 'facts')
-    say(facts_line)
+    machine.wait('NEO-REPORT facts done', 10, 'account and mount details')
+    facts = dict(re.findall(r'^NEO-REPORT (\S+) ?(.*)$', '\n'.join(machine.lines), re.M))
+    good = []
+    if system != 'fedora':
+        roots = '/omarchy /omarchy-home' if system == 'omarchy' else '/root /home'
+        good.extend([check('active root and home', facts.get('mounts'), roots),
+                     check('administrator', 'wheel' in facts.get('groups', '').split(), True),
+                     check('owner name', facts.get('name'), SETTINGS['FULL_NAME']),
+                     check('home permissions', facts.get('home', '').split()[:2], [SETTINGS['USER_NAME'], '700'])])
     sign_in(machine, 'the password opens the desktop again')
+    desktop = 'Hyprland' if system == 'omarchy' else 'GNOME'
+    machine.wait(f'NEO-REPORT desktop {desktop} ', 1, 'expected desktop is active')
     machine.pause(100)
     machine.screenshot('desktop')
-    return [check('switched off cleanly', machine.wait_off(20), True)]
+    good.append(check('switched off cleanly', machine.wait_off(20), True))
+    return good
 
 
 def main():
@@ -442,8 +478,13 @@ def main():
             target.truncate(zipfile.ZipFile(archive).getinfo('root.img').file_size)
         return 0
     source = shipped_package(options.work, options.package) if options.package else download(options.work)
-    info = build_disk(options.work, *source)
-    good = first_start(options.work, info, options.cut) + second_start(options.work, info)
+    info = build_disk(options.work, *source, triple=bool(options.package))
+    good = first_start(options.work, info, options.cut)
+    if not all(good):
+        return 1
+    info['installed'] = {name: esp_file(info, name).decode() for name in CONFIGS}
+    for system in (('omarchy', 'nura') if options.package else ('fedora',)):
+        good.extend(restart(options.work, info, system))
     say('PASSED' if all(good) else 'FAILED')
     return 0 if all(good) else 1
 

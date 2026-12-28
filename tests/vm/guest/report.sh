@@ -10,7 +10,9 @@ on_screen() { [[ $(loginctl show-session "$(loginctl show-seat seat0 -p ActiveSe
 while sleep 5; do
   if systemctl is-active -q display-manager.service; then once greeter greeter active; fi
   if on_screen && runs gnome-shell && journalctl -b -o cat "_UID=$(id -u "$user")" | grep -q 'Reached target GNOME Session Manager is ready'; then
-    once desktop desktop "$user"
+    once desktop desktop GNOME "$user"
+  elif on_screen && runs Hyprland && compgen -G "/run/user/$(id -u "$user")/wayland-*" >/dev/null; then
+    once desktop desktop Hyprland "$user"
   fi
   if journalctl -b -o cat -t aurora-firstboot | grep -q 'the owner password now unlocks the disk; the temporary key is gone'; then
     once rekeyed rekeyed yes
@@ -18,6 +20,7 @@ while sleep 5; do
   if [[ -e /run/neo-test/said-greeter && ! -e /run/neo-test/said-facts ]]; then
     : > /run/neo-test/said-facts
     say "mode $(journalctl -b -o cat -t aurora-firstboot | sed -n 's/^first-boot mode: //p' | tail -1)"
+    say "mounts $(findmnt -rn -o FSROOT /) $(findmnt -rn -o FSROOT /home)"
     say "groups $(id -nG "$user" 2>&1)"
     say "name $(getent passwd "$user" | cut -d: -f5)"
     say "language $(sed -n 's/^LANG=//p' /etc/locale.conf | tr -d '"')"
@@ -31,6 +34,16 @@ while sleep 5; do
     say "home $(stat -c '%U %a' "$(getent passwd "$user" | cut -d: -f6)") $(ls -dZ "$(getent passwd "$user" | cut -d: -f6)" | cut -d' ' -f1)"
     journalctl -b -u neo-owner.service -o cat --no-pager | sed 's/^/NEO-OWNER /' > /dev/ttyAMA0
     say 'facts done'
+  fi
+  if [[ -e /run/neo-test/triple && -e /run/neo-test/said-rekeyed ]]; then
+    if [[ -e /var/lib/aurora/firstboot/omarchy-ready ]]; then
+      once menu menu ready
+    elif systemctl is-failed -q neo-omarchy.service; then
+      journalctl -b -u neo-omarchy.service -o cat --no-pager > /dev/ttyAMA0
+      once menu menu failed
+    else
+      continue
+    fi
   fi
   if [[ -e /run/neo-test/off ]]; then exit 0; fi
   if [[ -e /run/neo-test/said-rekeyed && -e /run/neo-test/said-desktop ]] ||
